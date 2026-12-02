@@ -1,4 +1,8 @@
 #define _WITH_GETLINE
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include <archive.h>
 #include <archive_entry.h>
 #include <ctype.h>
@@ -8,7 +12,6 @@
 #include <ftw.h>
 #include <libgen.h>
 #include <limits.h>
-#include <netinet/in.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -19,7 +22,6 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
-#include <sys/types.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <sysexits.h>
@@ -58,6 +60,7 @@ typedef struct {
 } EntryList;
 
 static volatile sig_atomic_t interrupted;
+static bool capture_command(const char *, char *const [], char *, size_t, int *);
 static bool valid_interface(const char *);
 
 static void
