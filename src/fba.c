@@ -1,6 +1,17 @@
 #define _WITH_GETLINE
 #include <sys/types.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/ioctl.h>
+#include <sys/sockio.h>
+#include <sys/sysctl.h>
+#include <net/if.h>
+#include <net/route.h>
+#include <netinet/in.h>
+#include <netinet/in_var.h>
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <poll.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <archive.h>
@@ -53,6 +64,7 @@ typedef struct {
 	char package_manifest[PATH_MAX];
 	bool network;
 	bool gui;
+	bool gpu;
 } Manifest;
 
 typedef struct {
@@ -342,12 +354,14 @@ parse_manifest(const char *data, size_t len, Manifest *m)
 	}
 	while ((item = ucl_object_iterate(array, &it, true)) != NULL) {
 		if (!copy_string(item, device, sizeof(device), "permissions.devices") ||
-		    (strcmp(device, "inherited-terminal") != 0 && strcmp(device, "nested-x11") != 0)) {
-			fprintf(stderr, "Only inherited-terminal and nested-x11 are supported\n");
+		    (strcmp(device, "inherited-terminal") != 0 && strcmp(device, "nested-x11") != 0 && strcmp(device, "gpu") != 0)) {
+			fprintf(stderr, "Only inherited-terminal, nested-x11, and gpu are supported\n");
 			goto fail;
 		}
 		if (strcmp(device, "nested-x11") == 0)
 			m->gui = true;
+		if (strcmp(device, "gpu") == 0)
+			m->gpu = true;
 	}
 	ucl_object_unref((ucl_object_t *)top);
 	ucl_parser_free(parser);
@@ -435,7 +449,8 @@ validate_archive(int fd, Manifest *manifest, EntryList *list)
 			fprintf(stderr, "Unsafe archive path rejected\n");
 			goto done;
 		}
-		if (strncmp(path, ".fba-", 5) == 0) {
+		if (strncmp(path, ".fba-", 5) == 0 || strcmp(path, "dev/dri") == 0 ||
+		    strncmp(path, "dev/dri/", 8) == 0) {
 			fprintf(stderr, "Archive uses a reserved runtime path\n");
 			goto done;
 		}
@@ -644,6 +659,7 @@ print_info(const Manifest *m, const char *bundle)
 	    m->runtime_release, m->architecture, m->command, m->license_file);
 	printf("Network permission: %s\nHost filesystem grants: none\n",
 	    m->network ? "yes" : "no");
+	printf("GPU permission: %s\n", m->gpu ? "render nodes (optional)" : "none");
 	printf("Display permission: %s\n", m->gui ? "dedicated nested X11" : "none");
 	if (bundle != NULL && stat(bundle, &st) == 0)
 		printf("Bundle image: %s (%lld bytes)\n", bundle, (long long)st.st_size);
@@ -1039,7 +1055,7 @@ app_idle(const char *appdir, const char *id)
 
 static bool
 prepare_state(const char *id, const struct passwd *pw, const char *root,
-    char source[PATH_MAX], char target[PATH_MAX])
+	char source[PATH_MAX], char target[PATH_MAX])
 {
 	char parent[PATH_MAX];
 	struct stat st;
@@ -1325,7 +1341,7 @@ run_command(const char *path, char *const argv[], char *const envp[])
 
 static int
 run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gid,
-    char *const envp[])
+	char *const envp[])
 {
 	pid_t pid = fork();
 	if (pid == -1)
@@ -1396,26 +1412,11 @@ prepare_gui(const char *root, const char *state, const char *token, uid_t uid)
 	snprintf(target, sizeof(target), "/.fba-state/x11-%s", token);
 	if (symlink(target, link) == -1)
 		return false;
-	static const char *const devices[] = { "null", "zero", "random", "urandom" };
-	for (size_t i = 0; i < sizeof(devices) / sizeof(devices[0]); i++) {
-		char source[64], destination[PATH_MAX];
-		struct stat original;
-		snprintf(source, sizeof(source), "/dev/%s", devices[i]);
-		if (stat(source, &original) == -1 || !S_ISCHR(original.st_mode) ||
-		    snprintf(destination, sizeof(destination), "%s/%s", devdir, devices[i]) >=
-		    (int)sizeof(destination))
-			return false;
-		if (lstat(destination, &st) == -1) {
-			if (errno != ENOENT || mknod(destination, S_IFCHR | 0666, original.st_rdev) == -1)
-				return false;
-		} else if (!S_ISCHR(st.st_mode) || st.st_rdev != original.st_rdev || st.st_uid != 0) {
-			return false;
-		}
-		if (chmod(destination, 0666) == -1)
-			return false;
-	}
+
 	return true;
 }
+
+#include "access.h"
 
 static int
 run_app(const char *id, const char *username, const char *gui_token)
@@ -1425,8 +1426,9 @@ run_app(const char *id, const char *username, const char *gui_token)
 	Manifest m;
 	struct passwd *pw;
 	bool mounted = false;
-	char state_source[PATH_MAX], state_target[PATH_MAX];
+	char state_source[PATH_MAX], state_target[PATH_MAX], device_target[PATH_MAX] = "", device_ruleset[16] = "";
 	int exit_code = EX_SOFTWARE, jid = -1;
+	AppNetwork net = { 0 };
 
 	if (geteuid() != 0) {
 		fprintf(stderr, "Run requires root; use the system authorization tool\n");
@@ -1455,19 +1457,29 @@ run_app(const char *id, const char *username, const char *gui_token)
 		fprintf(stderr, "GUI apps require ordinary-user fba run and a dedicated nested display\n");
 		return EX_USAGE;
 	}
-	if (m.network) {
-		fprintf(stderr, "Network permission requires a scoped network backend; launch refused\n");
+	if (m.network && !network_preflight(&net, jailname))
 		return EX_UNAVAILABLE;
-	}
 	if (!prepare_state(id, pw, root, state_source, state_target))
 		return EX_CANTCREAT;
 	if (m.gui && !prepare_gui(root, state_source, gui_token, pw->pw_uid))
 		return EX_UNAVAILABLE;
+	if (snprintf(device_target, sizeof(device_target), "%s/dev", root) >= (int)sizeof(device_target) ||
+		!ensure_directory(device_target, 0755))
+		return EX_CANTCREAT;
+	int gpu_count = prepare_devices(device_target, m.gpu, username, pw->pw_uid, pw->pw_gid, device_ruleset);
+	if (gpu_count < 0) {
+		fprintf(stderr, "Could not prepare private app devices\n");
+		goto cleanup;
+	}
 	char *mount_argv[] = { "/sbin/mount", "-t", "nullfs", "-o", "rw,nosuid",
 	    state_source, state_target, NULL };
 	mounted = true;
 	if (run_command(mount_argv[0], mount_argv, NULL) != 0)
 		goto cleanup;
+	if (m.network && !network_start(&net, root)) {
+		fprintf(stderr, "Could not prepare the isolated app network\n");
+		goto cleanup;
+	}
 	jid = jail_setv(JAIL_CREATE, "name", jailname, "path", root,
 	    "host.hostname", jailname, "persist", "true", "vnet", "new",
 	    "enforce_statfs", "2", "allow.raw_sockets", "false", "allow.mount", "false",
@@ -1476,7 +1488,14 @@ run_app(const char *id, const char *username, const char *gui_token)
 		fprintf(stderr, "Could not create app jail: %s\n", jail_errmsg);
 		goto cleanup;
 	}
-	fprintf(stderr, "Network disabled for %s\n", m.id);
+	char *move_interface[] = { "/sbin/ifconfig", net.guest, "vnet", jailname, NULL };
+	if (m.network && (run_command(move_interface[0], move_interface, NULL) != 0 ||
+	    !network_in_jail(jid, &net))) {
+		fprintf(stderr, "Could not configure the isolated app network\n");
+		goto cleanup;
+	}
+	fprintf(stderr, "Internet %s; GPU render nodes %d for %s\n",
+	    m.network ? "permitted" : "disabled", gpu_count, m.id);
 	const char *term = getenv("TERM");
 	char term_env[128] = "TERM=dumb";
 	if (term != NULL && safe_text(term) && strlen(term) < sizeof(term_env) - 5)
@@ -1489,9 +1508,11 @@ run_app(const char *id, const char *username, const char *gui_token)
 	    "XDG_CONFIG_HOME=/.fba-state/config", "XDG_DATA_HOME=/.fba-state/data",
 	    "XDG_CACHE_HOME=/.fba-state/cache", "XDG_STATE_HOME=/.fba-state/state",
 	    "TERMINFO=/usr/share/terminfo", term_env, user_env, logname_env,
+	    m.network ? "FBA_NETWORK=internet" : "FBA_NETWORK=none",
+	    !m.gpu ? "FBA_GPU=none" : gpu_count ? "FBA_GPU=render-nodes" : "FBA_GPU=unavailable",
+	    gpu_count ? "LIBGL_ALWAYS_SOFTWARE=0" : "LIBGL_ALWAYS_SOFTWARE=1",
 	    m.gui ? "DISPLAY=:0" : NULL,
 	    "XAUTHORITY=/.fba-x11/authority", "XLOCALEDIR=/usr/local/lib/X11/locale",
-	    "LIBGL_ALWAYS_SOFTWARE=1",
 	    "LIBGL_DRI3_DISABLE=1", NULL };
 	exit_code = run_jailed(jid, &m, username, pw->pw_uid, pw->pw_gid, envp);
 	if (interrupted)
@@ -1509,7 +1530,15 @@ cleanup:
 		}
 		interrupted = saved_signal;
 	}
-	if (mounted) {
+	interrupted = 0;
+	signal(SIGINT, SIG_IGN);
+	signal(SIGTERM, SIG_IGN);
+	signal(SIGHUP, SIG_IGN);
+	if (!network_stop(&net)) {
+		fprintf(stderr, "FBA network cleanup failed; administrator recovery required\n");
+		exit_code = EX_OSERR;
+	}
+	if (device_target[0]) {
 		interrupted = 0;
 		signal(SIGINT, SIG_IGN);
 		signal(SIGTERM, SIG_IGN);
@@ -1519,14 +1548,27 @@ cleanup:
 		if (count <= 0)
 			exit_code = EX_OSERR;
 		for (int i = 0; i < count; i++) {
-			if (strcmp(mounts[i].f_mntonname, state_target) != 0)
+			if (strcmp(mounts[i].f_mntonname, device_target) != 0 &&
+			    (!mounted || strcmp(mounts[i].f_mntonname, state_target) != 0))
 				continue;
-			char *umount_argv[] = { "/sbin/umount", state_target, NULL };
+			char *umount_argv[] = { "/sbin/umount", mounts[i].f_mntonname, NULL };
 			if (run_command(umount_argv[0], umount_argv, NULL) != 0) {
-				fprintf(stderr, "App state remains mounted: %s\n", state_target);
+				fprintf(stderr, "App resource remains mounted: %s\n", mounts[i].f_mntonname);
 				exit_code = EX_OSERR;
 			}
-			break;
+		}
+	}
+	if (device_ruleset[0]) {
+		struct statfs *remaining;
+		int count = getmntinfo(&remaining, MNT_NOWAIT);
+		bool active = count <= 0;
+		for (int i = 0; i < count; i++)
+			if (!strcmp(remaining[i].f_mntonname, device_target))
+				active = true;
+		char *remove[] = { "/sbin/devfs", "rule", "-s", device_ruleset, "delset", NULL };
+		if (active || run_command(remove[0], remove, NULL) != 0) {
+			fprintf(stderr, "Private device ruleset %s retained; administrator recovery required\n", device_ruleset);
+			exit_code = EX_OSERR;
 		}
 	}
 	return exit_code < 0 ? EX_SOFTWARE : exit_code;

@@ -965,7 +965,7 @@ checksum = "caf1079563223d5d59d83c85886a56e586cfd5c1a26292e971a0fa266531ac5a"
 
 [[package]]
 name = "fba-hello-ui"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "eframe",
 ]

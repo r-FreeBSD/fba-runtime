@@ -67,12 +67,15 @@ JSON string fields must not contain control characters or embedded NULs.
 Duplicate keys are rejected and UCL include macros are disabled. The existing
 libucl parser also accepts its configuration syntax; authors should emit JSON
 for interoperability. Network permission must be an explicit boolean, but a
-true value currently prevents launch. Host filesystem grants remain unsupported. `inherited-terminal` and
-`nested-x11` are the accepted device permissions. `nested-x11` requires the
+true value requires the scoped PF backend described in [NETWORK.md](NETWORK.md).
+Host filesystem grants remain unsupported. `inherited-terminal`, `nested-x11`,
+and optional `gpu` are the accepted device permissions. `nested-x11` requires the
 ordinary-user graphical launcher, which provisions a dedicated display proxy,
 private display authority, and only null/zero/random device nodes. The SDK adds
 an image `/tmp/.X11-unix` symlink to the runtime's reserved `/.fba-x11` path.
-There is no host desktop cookie, session bus, unrestricted X socket, or GPU grant.
+There is no host desktop cookie, session bus, or unrestricted X socket. GPU access
+is a separate render-node permission, with software fallback if unavailable.
+`dev/dri` and its contents are reserved for runtime-created nodes.
 
 From the directory containing `image/`, bundle it without privileges:
 
