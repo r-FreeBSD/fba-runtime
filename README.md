@@ -63,6 +63,22 @@ FBA uses a private [AppJail backend](docs/BACKEND.md) for jail lifecycle.
 Existing FBA bundles, permissions, Wayland and updates retain their interfaces.
 Host AppJail configuration and firewall policy are not adopted or rewritten.
 
+## More language examples
+
+The repository includes complete console samples with source, compiler commands,
+FBA recipes and step-by-step instructions:
+
+- [Zig](examples/hello-zig/README.md)
+- [Go](examples/hello-go/README.md)
+- [Java with a bundled OpenJDK runtime](examples/hello-java/README.md)
+- [Objective-C with libobjc2](examples/hello-objective-c/README.md)
+
+All default to network off, no host-filesystem grants and no device grants.
+The [language guide](examples/languages/README.md) explains output, persistent
+state, permission updates and native testing. The Rust/egui Hello World remains
+the graphical example. See [language validation](docs/LANGUAGE-VALIDATION.md)
+for demonstrated versions and limits.
+
 ## Build and install the host runtime
 
 On FreeBSD:

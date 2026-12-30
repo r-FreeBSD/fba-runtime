@@ -1,0 +1,52 @@
+{
+  "app": {
+    "id": "org.r-freebsd.HelloJava",
+    "name": "Hello Java",
+    "version": "1.0.0",
+    "summary": "Java console application and FBA permission demonstration",
+    "command": "/app/hello-java",
+    "license_file": "LICENSE",
+    "permissions": {
+      "network": false,
+      "filesystem": [],
+      "devices": []
+    }
+  },
+  "build": {
+    "command": [
+      "sh",
+      "build.sh"
+    ],
+    "binary": "build/hello-java",
+    "resources": [
+      {
+        "source": "LICENSE",
+        "target": "LICENSE"
+      },
+      {
+        "source": "build/Hello.class",
+        "target": "app/Hello.class"
+      },
+      {
+        "source": "/usr/local/openjdk21/bin/java",
+        "target": "usr/local/openjdk21/bin/java"
+      },
+      {
+        "source": "/usr/local/openjdk21/lib",
+        "target": "usr/local/openjdk21/lib"
+      },
+      {
+        "source": "/usr/local/openjdk21/conf",
+        "target": "usr/local/openjdk21/conf"
+      },
+      {
+        "source": "/usr/local/openjdk21/legal",
+        "target": "usr/local/openjdk21/legal"
+      },
+      {
+        "source": "/usr/local/openjdk21/release",
+        "target": "usr/local/openjdk21/release"
+      }
+    ]
+  }
+}

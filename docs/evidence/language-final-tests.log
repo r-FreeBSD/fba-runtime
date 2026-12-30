@@ -1,0 +1,84 @@
+python3 tests/test_runtime.py
+test_archive_boundaries (__main__.RuntimeTests.test_archive_boundaries) ... ok
+test_audio_direction_and_device_ownership (__main__.RuntimeTests.test_audio_direction_and_device_ownership) ... ok
+test_backend_ignores_host_configuration_and_caller_overrides (__main__.RuntimeTests.test_backend_ignores_host_configuration_and_caller_overrides) ... ok
+test_backend_missing_or_interrupted_setup_fails_closed (__main__.RuntimeTests.test_backend_missing_or_interrupted_setup_fails_closed) ... ok
+test_backend_refuses_stale_sessions_and_mounted_images (__main__.RuntimeTests.test_backend_refuses_stale_sessions_and_mounted_images) ... ok
+test_desktop_permissions_fail_closed (__main__.RuntimeTests.test_desktop_permissions_fail_closed) ... ok
+test_desktop_supervisor_is_never_privileged (__main__.RuntimeTests.test_desktop_supervisor_is_never_privileged) ... ok
+test_duplicate_and_symlink_ancestor (__main__.RuntimeTests.test_duplicate_and_symlink_ancestor) ... ok
+test_gpu_permission_is_explicit_and_nodes_are_reserved (__main__.RuntimeTests.test_gpu_permission_is_explicit_and_nodes_are_reserved) ... ok
+test_host_firewall_decisions_are_authoritative (__main__.RuntimeTests.test_host_firewall_decisions_are_authoritative) ... skipped 'requires explicitly provisioned, disposable policy-reload fixture'
+test_host_policy_contract (__main__.RuntimeTests.test_host_policy_contract) ... ok
+test_internet_permissions_preserve_host_firewall (__main__.RuntimeTests.test_internet_permissions_preserve_host_firewall) ... skipped 'requires administrator-provisioned disposable PF fixture'
+test_invalid_manifest_fields (__main__.RuntimeTests.test_invalid_manifest_fields) ... ok
+test_lifecycle_and_isolation (__main__.RuntimeTests.test_lifecycle_and_isolation) ... ok
+test_manifest_is_literal_data (__main__.RuntimeTests.test_manifest_is_literal_data) ... ok
+test_native_authorization_helper (__main__.RuntimeTests.test_native_authorization_helper) ... ok
+test_regular_input_only (__main__.RuntimeTests.test_regular_input_only) ... ok
+test_relative_bundle_and_info (__main__.RuntimeTests.test_relative_bundle_and_info) ... ok
+test_same_uid_host_process_is_not_visible_or_debuggable (__main__.RuntimeTests.test_same_uid_host_process_is_not_visible_or_debuggable) ... ok
+test_sdk_compiles_c_and_keeps_previous_output_when_compilation_fails (__main__.RuntimeTests.test_sdk_compiles_c_and_keeps_previous_output_when_compilation_fails) ... ok
+test_signatures_and_publisher_pinning (__main__.RuntimeTests.test_signatures_and_publisher_pinning) ... ok
+test_snapshot_survives_source_replacement (__main__.RuntimeTests.test_snapshot_survives_source_replacement) ... ok
+test_unsupported_grants (__main__.RuntimeTests.test_unsupported_grants) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 88.182s
+
+OK (skipped=2)
+python3 tests/test_build.py
+test_archive_preserves_layout_and_is_repeatable (__main__.BuildTests.test_archive_preserves_layout_and_is_repeatable) ... ok
+test_directory_resources_keep_layout_and_internal_file_aliases (__main__.BuildTests.test_directory_resources_keep_layout_and_internal_file_aliases) ... ok
+test_directory_resources_reject_escaping_and_directory_aliases_and_special_files (__main__.BuildTests.test_directory_resources_reject_escaping_and_directory_aliases_and_special_files) ... ok
+test_duplicate_destination_does_not_overwrite_input (__main__.BuildTests.test_duplicate_destination_does_not_overwrite_input) ... ok
+test_empty_directory_cannot_hide_an_invalid_resource_target (__main__.BuildTests.test_empty_directory_cannot_hide_an_invalid_resource_target) ... ok
+test_freebsd_static_elf_diagnostics_are_accepted_but_other_errors_are_not (__main__.BuildTests.test_freebsd_static_elf_diagnostics_are_accepted_but_other_errors_are_not) ... ok
+test_image_paths_cannot_escape_or_replace_runtime_metadata (__main__.BuildTests.test_image_paths_cannot_escape_or_replace_runtime_metadata) ... ok
+test_library_aliases_share_one_canonical_object (__main__.BuildTests.test_library_aliases_share_one_canonical_object) ... ok
+test_unresolved_library_fails_closed (__main__.BuildTests.test_unresolved_library_fails_closed) ... ok
+test_bus_addresses_are_local_and_single (__main__.DesktopPolicyTests.test_bus_addresses_are_local_and_single) ... ok
+test_notifications_and_accessibility_never_grant_a_broad_bus (__main__.DesktopPolicyTests.test_notifications_and_accessibility_never_grant_a_broad_bus) ... ok
+test_policy_comes_from_the_authorized_helper_and_is_strictly_typed (__main__.DesktopPolicyTests.test_policy_comes_from_the_authorized_helper_and_is_strictly_typed) ... ok
+test_gui_refuses_root (__main__.GuiBoundaryTests.test_gui_refuses_root) ... ok
+test_gui_rejects_invalid_app_id_before_starting_processes (__main__.GuiBoundaryTests.test_gui_rejects_invalid_app_id_before_starting_processes) ... ok
+test_gui_requires_an_existing_desktop (__main__.GuiBoundaryTests.test_gui_requires_an_existing_desktop) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.014s
+
+OK
+python3 tests/test_portal.py
+test_cancel_returns_no_descriptor (__main__.FilePortalTests.test_cancel_returns_no_descriptor) ... ok
+test_file_replacement_during_open_cannot_change_the_grant (__main__.FilePortalTests.test_file_replacement_during_open_cannot_change_the_grant) ... ok
+test_native_peer_credentials_match_the_connecting_uid (__main__.FilePortalTests.test_native_peer_credentials_match_the_connecting_uid) ... ok
+test_only_regular_non_symlink_files_can_be_granted (__main__.FilePortalTests.test_only_regular_non_symlink_files_can_be_granted) ... ok
+test_peer_credentials_are_checked_even_if_socket_permissions_change (__main__.FilePortalTests.test_peer_credentials_are_checked_even_if_socket_permissions_change) ... ok
+test_selected_descriptor_is_read_only_and_no_path_is_transmitted (__main__.FilePortalTests.test_selected_descriptor_is_read_only_and_no_path_is_transmitted) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.003s
+
+OK
+python3 tests/test_languages.py
+test_go (__main__.LanguageTests.test_go) ... language=Go uid=65534 jailed=1 network=none tcp=0 private=denied counter=1
+language=Go uid=65534 jailed=1 network=none tcp=0 private=denied counter=2
+language=Go uid=65534 jailed=1 network=none tcp=0 private=denied counter=3
+ok
+test_java (__main__.LanguageTests.test_java) ... language=Java uid=65534 jailed=1 network=none tcp=0 private=denied counter=1
+language=Java uid=65534 jailed=1 network=none tcp=0 private=denied counter=2
+language=Java uid=65534 jailed=1 network=none tcp=0 private=denied counter=3
+ok
+test_objective_c (__main__.LanguageTests.test_objective_c) ... language=Objective-C uid=65534 jailed=1 network=none tcp=0 private=denied counter=1
+language=Objective-C uid=65534 jailed=1 network=none tcp=0 private=denied counter=2
+language=Objective-C uid=65534 jailed=1 network=none tcp=0 private=denied counter=3
+ok
+test_zig (__main__.LanguageTests.test_zig) ... language=Zig uid=65534 jailed=1 network=none tcp=0 private=denied counter=1
+language=Zig uid=65534 jailed=1 network=none tcp=0 private=denied counter=2
+language=Zig uid=65534 jailed=1 network=none tcp=0 private=denied counter=3
+ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 71.159s
+
+OK

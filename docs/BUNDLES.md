@@ -4,7 +4,7 @@ Use `fba build <recipe.json>` to compile trusted source and assemble an image.
 The [Hello World UI recipe](../examples/hello-ui/fba.json) is a complete example.
 A recipe has an `app` manifest and a `build` object with an argument-array
 `command`, output `binary`, optional native `libraries` loaded through dlopen,
-and `resources` mapping source files to image-relative targets. The SDK runs
+and `resources` mapping source files or directory trees to image-relative targets. The SDK runs
 on the target FreeBSD host as an ordinary user, collects ELF dependencies and
 notices, records library hashes in `runtime-packages.json`, and validates the
 archive before atomically replacing the output. A failed compile leaves the
@@ -16,6 +16,21 @@ plugins or runtime data from dlopen calls; declare those in the recipe. Rust
 projects use their locked Cargo metadata. Missing notices require reviewed,
 pinned upstream license files supplied through `build.resources`. The example
 shows this explicitly. Building does not install the app or enroll trust keys.
+
+Directory resources retain their relative layout and include regular files;
+internal file symlinks are copied as regular files. Escaping links, directory
+aliases and special files are rejected. ELF files in resource trees are inspected
+for dependencies. A resource that explicitly supplies the identical library at
+its original image path is copied once; conflicting or duplicate destinations
+remain errors. Runtime data and dynamically loaded modules must still be included
+explicitly, with their license notices.
+
+See the [language samples](../examples/languages/README.md) for Zig, Go, Java and
+Objective-C recipes. Java uses a native ELF launcher because the runtime command
+currently receives only argv[0]; its bundled JVM, class path and heap settings
+are explicit in that launcher. The build-only JVM library path is documented in
+the Java example. Neither the builder nor the examples modifies host firewall
+rules or grants installed apps new permissions.
 
 An FBA v1 bundle is a tar archive, optionally gzip-compressed. It contains its
 own application, loader, libraries, data, license notices, and root
