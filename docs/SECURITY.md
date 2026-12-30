@@ -92,3 +92,10 @@ there is no graphical permission-diff approval interface yet.
 
 The recorded VM checks in DESKTOP-VALIDATION.md are regression evidence for this
 milestone. They do not replace these release gates or establish other BSD support.
+
+## Local image generation
+
+The optional `desktop.image-generation` permission exposes a bounded image-only
+Oqelith broker, with CPU-only computation unless `gpu` is also granted. It never
+exposes the full host service socket or model folders. See
+[image permissions and limits](IMAGE-GENERATION.md).

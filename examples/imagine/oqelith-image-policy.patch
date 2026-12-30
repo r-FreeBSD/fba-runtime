@@ -1,0 +1,331 @@
+diff --git a/crates/daemon/src/inference.rs b/crates/daemon/src/inference.rs
+index bcdd290..c49d84c 100644
+--- a/crates/daemon/src/inference.rs
++++ b/crates/daemon/src/inference.rs
+@@ -466,8 +466,8 @@ impl Inference {
+         };
+         let diffusion = sharedai_protocol::is_diffusion_model(&model.path);
+         let (worker_exe, job) = match (diffusion, job) {
+-            (true, Job::Imagine(job)) => match self.shared.settings.sd_worker.clone() {
+-                Some(exe) => (exe, Job::Imagine(job)),
++            (true, Job::Imagine(job, cpu_only)) => match self.shared.settings.sd_worker.clone() {
++                Some(exe) => (exe, Job::Imagine(job, cpu_only)),
+                 None => {
+                     return error(
+                         InferenceErrorKind::Unavailable,
+@@ -475,7 +475,7 @@ impl Inference {
+                     );
+                 }
+             },
+-            (false, Job::Imagine(_)) => {
++            (false, Job::Imagine(_, _)) => {
+                 return error(
+                     InferenceErrorKind::InvalidRequest,
+                     "image generation needs a diffusion model (.safetensors, .ckpt, .sft, or a file under diffusion/)",
+@@ -526,7 +526,7 @@ impl Inference {
+         if let Some(g) = guard.as_mut() {
+             g.model = model.clone();
+         }
+-        let image = matches!(&job, Job::Imagine(_));
++        let image = matches!(&job, Job::Imagine(_, _));
+         let cancel = stop.clone();
+         let result = tokio::select! {
+             response = self.run_in_slot(&slot, &mut guard, &worker_exe, job, out, stop) => Some(response),
+@@ -644,7 +644,7 @@ impl Inference {
+         out: &mpsc::Sender<Response>,
+         stop: watch::Receiver<Stop>,
+     ) -> Response {
+-        let policy = if matches!(&job, Job::Imagine(_)) {
++        let policy = if matches!(&job, Job::Imagine(_, _)) {
+             None
+         } else {
+             self.shared.auto_gpu.as_ref()
+@@ -653,8 +653,12 @@ impl Inference {
+             return error(InferenceErrorKind::Internal, "slot not locked");
+         };
+         let mut verified_path = None;
+-        let mut profile = if matches!(&job, Job::Imagine(_)) {
+-            Profile::Fixed
++        let mut profile = if let Job::Imagine(_, cpu_only) = &job {
++            if *cpu_only {
++                Profile::Cpu
++            } else {
++                Profile::Fixed
++            }
+         } else {
+             match self.shared.backend {
+                 Backend::Configured => match policy {
+@@ -693,6 +697,12 @@ impl Inference {
+             && w.profile != profile
+         {
+             if w.io.in_use() {
++                if matches!(&job, Job::Imagine(_, true)) {
++                    return error(
++                        InferenceErrorKind::Unavailable,
++                        "CPU-only image worker is busy",
++                    );
++                }
+                 // Other requests are running on it: keep it until they finish.
+                 profile = w.profile;
+             } else {
+@@ -835,11 +845,11 @@ impl Inference {
+             }
+         }
+         let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
+-        let image = matches!(&job, Job::Imagine(_));
++        let image = matches!(&job, Job::Imagine(_, _));
+         let command = match job {
+             Job::Generate(input, params) => Command::Generate { id, input, params },
+             Job::Embed(inputs) => Command::Embed { id, inputs },
+-            Job::Imagine(job) => Command::Imagine { id, job },
++            Job::Imagine(job, _) => Command::Imagine { id, job },
+         };
+         let Some(io) = slot.worker.as_ref().map(|w| w.io.clone()) else {
+             return error(InferenceErrorKind::Internal, "worker missing");
+@@ -1030,7 +1040,9 @@ impl Inference {
+         #[cfg(windows)]
+         command.creation_flags(0x08000000);
+         command.env_clear();
+-        if model.file_stem().and_then(|n| n.to_str()) == Some(sharedai_protocol::CPU_IMAGE_MODEL_ID)
++        if profile == Profile::Cpu
++            || model.file_stem().and_then(|n| n.to_str())
++                == Some(sharedai_protocol::CPU_IMAGE_MODEL_ID)
+         {
+             command.env("SHAREDAI_SD_BACKEND", "CPU");
+         }
+@@ -1039,8 +1051,9 @@ impl Inference {
+             let k = k.to_string_lossy();
+             worker_env_allowed(k.as_ref())
+                 && !(k == "SHAREDAI_SD_BACKEND"
+-                    && model.file_stem().and_then(|n| n.to_str())
+-                        == Some(sharedai_protocol::CPU_IMAGE_MODEL_ID))
++                    && (profile == Profile::Cpu
++                        || model.file_stem().and_then(|n| n.to_str())
++                            == Some(sharedai_protocol::CPU_IMAGE_MODEL_ID)))
+         }));
+         let trace = self.shared.settings.worker.as_ref() == Some(exe)
+             && std::env::var("TAVRU_OQELITH_TRACE_FIRST_TOKEN").as_deref() == Ok("1");
+@@ -1442,7 +1455,7 @@ async fn cancelled(mut stop: watch::Receiver<Stop>) {
+ enum Job {
+     Generate(Input, GenerateParams),
+     Embed(Vec<String>),
+-    Imagine(ImageJob),
++    Imagine(ImageJob, bool),
+ }
+ 
+ /// Checks a v2 request against the documented limits.
+@@ -1469,6 +1482,7 @@ fn validate(request: Request) -> Result<(String, Job), String> {
+         }
+         Ok(p)
+     }
++    let cpu_only = matches!(&request, Request::ImagineCpu { .. });
+     match request {
+         Request::Prepare { .. } => Err("prepare is not a generation".into()),
+         Request::Generate {
+@@ -1523,6 +1537,14 @@ fn validate(request: Request) -> Result<(String, Job), String> {
+             negative,
+             params,
+             source_png,
++        }
++        | Request::ImagineCpu {
++            model,
++            task,
++            prompt,
++            negative,
++            params,
++            source_png,
+         } => {
+             if prompt.chars().count() == 0
+                 || prompt.chars().count() > limits::MAX_IMAGE_PROMPT_CHARS
+@@ -1630,23 +1652,26 @@ fn validate(request: Request) -> Result<(String, Job), String> {
+             let (prompt, negative) = prepare_prompt(task, &prompt, &negative);
+             Ok((
+                 model,
+-                Job::Imagine(ImageJob {
+-                    mask_png: params.mask_png,
+-                    task,
+-                    prompt,
+-                    negative,
+-                    width,
+-                    height,
+-                    steps,
+-                    cfg,
+-                    seed,
+-                    strength,
+-                    expand_left: params.expand_left,
+-                    expand_right: params.expand_right,
+-                    expand_top: params.expand_top,
+-                    expand_bottom: params.expand_bottom,
+-                    source_png,
+-                }),
++                Job::Imagine(
++                    ImageJob {
++                        mask_png: params.mask_png,
++                        task,
++                        prompt,
++                        negative,
++                        width,
++                        height,
++                        steps,
++                        cfg,
++                        seed,
++                        strength,
++                        expand_left: params.expand_left,
++                        expand_right: params.expand_right,
++                        expand_top: params.expand_top,
++                        expand_bottom: params.expand_bottom,
++                        source_png,
++                    },
++                    cpu_only,
++                ),
+             ))
+         }
+         _ => Err("not an inference request".into()),
+@@ -1679,6 +1704,20 @@ fn random_seed() -> i64 {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn cpu_image_request_survives_validation() {
++        let request: Request = serde_json::from_value(serde_json::json!({
++            "type": "imagine_cpu", "model": "z-image-turbo-Q4_0", "task": "image",
++            "prompt": "A blue sailboat", "params": {"width": 64, "height": 64, "steps": 1}
++        }))
++        .unwrap();
++        let (_, Job::Imagine(job, cpu_only)) = validate(request).unwrap() else {
++            panic!("expected image")
++        };
++        assert!(cpu_only);
++        assert_eq!(job.width, 64);
++    }
++
+     #[test]
+     fn idle_limit_keeps_cpu_models_longer_unless_configured() {
+         let cpu = LoadInfo::default();
+@@ -1795,7 +1834,7 @@ mod tests {
+             (sharedai_protocol::GPU_IMAGE_MODEL_ID, 50, 1024, 2.5),
+             ("other", 20, 512, 7.0),
+         ] {
+-            let (_, Job::Imagine(job)) = validate(Request::Imagine {
++            let (_, Job::Imagine(job, _)) = validate(Request::Imagine {
+                 model: id.into(),
+                 task: sharedai_protocol::ImageTask::Image,
+                 prompt: "a blue cup".into(),
+@@ -1838,7 +1877,7 @@ mod tests {
+             source_png: Some(source.clone()),
+         };
+         assert!(validate(request(None)).is_err());
+-        let (_, Job::Imagine(job)) = validate(request(Some(mask.clone()))).unwrap() else {
++        let (_, Job::Imagine(job, _)) = validate(request(Some(mask.clone()))).unwrap() else {
+             panic!("image expected")
+         };
+         assert_eq!((job.width, job.height), (64, 64));
+diff --git a/crates/daemon/src/session.rs b/crates/daemon/src/session.rs
+index 55c8f6e..e8a2135 100644
+--- a/crates/daemon/src/session.rs
++++ b/crates/daemon/src/session.rs
+@@ -124,10 +124,10 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+                 kind: InferenceErrorKind::InvalidRequest,
+                 message: format!("preparing a model requires protocol version {VERSION_IMAGE}"),
+             },
+-            Ok(request @ Request::Imagine { .. }) if version >= VERSION_IMAGE => {
++            Ok(request @ (Request::Imagine { .. } | Request::ImagineCpu { .. })) if version >= VERSION_IMAGE => {
+                 return stream_inference(request, reader, writer, inference).await;
+             }
+-            Ok(Request::Imagine { .. }) => Response::InferenceError {
++            Ok(Request::Imagine { .. } | Request::ImagineCpu { .. }) => Response::InferenceError {
+                 kind: InferenceErrorKind::InvalidRequest,
+                 message: format!("image generation requires protocol version {VERSION_IMAGE}"),
+             },
+@@ -237,7 +237,7 @@ async fn stream_inference<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+     let limit = frame_limit(
+         if matches!(
+             request,
+-            Request::Imagine { .. } | Request::SegmentImage { .. }
++            Request::Imagine { .. } | Request::ImagineCpu { .. } | Request::SegmentImage { .. }
+         ) {
+             VERSION_IMAGE
+         } else {
+diff --git a/crates/protocol/src/lib.rs b/crates/protocol/src/lib.rs
+index 6b1fe53..9ccf47a 100644
+--- a/crates/protocol/src/lib.rs
++++ b/crates/protocol/src/lib.rs
+@@ -169,6 +169,19 @@ pub enum Request {
+         #[serde(default, skip_serializing_if = "Option::is_none")]
+         source_png: Option<String>,
+     },
++    /// Image generation with CPU-only worker isolation; older daemons reject this verb.
++    ImagineCpu {
++        model: String,
++        task: ImageTask,
++        prompt: String,
++        #[serde(default, skip_serializing_if = "String::is_empty")]
++        negative: String,
++        #[serde(default)]
++        params: ImageParams,
++        /// PNG, standard base64. Required for [`ImageTask::Expand`] and [`ImageTask::Fill`].
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        source_png: Option<String>,
++    },
+ }
+ 
+ /// What an [`Request::Imagine`] request produces.
+diff --git a/crates/sd-worker/build.rs b/crates/sd-worker/build.rs
+index b54a7bc..deee896 100644
+--- a/crates/sd-worker/build.rs
++++ b/crates/sd-worker/build.rs
+@@ -56,7 +56,12 @@ struct VulkanTools {
+ 
+ /// Host `glslc`, or the Flatpak SDK's `glslc` when the host has no shader compiler.
+ fn vulkan_tools() -> Option<VulkanTools> {
+-    let library = "/usr/lib/x86_64-linux-gnu/libvulkan.so.1";
++    let freebsd = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("freebsd");
++    let library = if freebsd {
++        "/usr/local/lib/libvulkan.so"
++    } else {
++        "/usr/lib/x86_64-linux-gnu/libvulkan.so.1"
++    };
+     if !Path::new(library).is_file() {
+         return None;
+     }
+@@ -75,7 +80,13 @@ fn vulkan_tools() -> Option<VulkanTools> {
+     {
+         let include = std::env::var("VULKAN_SDK")
+             .map(|sdk| format!("{sdk}/include"))
+-            .unwrap_or_else(|_| "/usr/include".into());
++            .unwrap_or_else(|_| {
++                if freebsd {
++                    "/usr/local/include".into()
++                } else {
++                    "/usr/include".into()
++                }
++            });
+         if Path::new(&include).join("vulkan/vulkan.h").is_file() {
+             return Some(VulkanTools {
+                 include,
+diff --git a/docs/IMAGES.md b/docs/IMAGES.md
+index c28e11f..8be3f07 100644
+--- a/docs/IMAGES.md
++++ b/docs/IMAGES.md
+@@ -150,3 +150,21 @@ retained every original-region pixel. These tests establish the exercised wire/s
+ path and protected-sample preservation, not general real-photo quality, GPU acceptance,
+ model-rights clearance or a guarantee that every registered model edits images well. The
+ small generation-only model used as an initial test produced poor editing artifacts.
++
++## Restricted CPU image clients
++
++A local image broker can send `imagine_cpu` with the same fields as `imagine`
++after negotiating protocol version 3. This request selects a CPU-only worker
++profile and overrides `SHAREDAI_SD_BACKEND` to `CPU`. An idle worker with another
++profile is retired first; a busy incompatible worker cannot satisfy the request.
++Older daemons reject this distinct request type, so a CPU restriction cannot be
++silently ignored as an unknown optional field. Existing `imagine` requests keep
++their automatic/configured behavior. The FBA broker supplies this restriction;
++apps do not receive the unrestricted host control socket.
++
++On FreeBSD, the optional image-worker Vulkan build recognizes the loader at
++`/usr/local/lib/libvulkan.so`, headers under `/usr/local/include`, and `glslc` on
++PATH. Build tools include Rust and CMake. Missing Vulkan tools produce a CPU
++build; `OQELITH_SD_CPU_ONLY=1` also requests one explicitly. CPU compilation and
++inference were exercised on FreeBSD 15.1 amd64. A Vulkan-enabled FreeBSD worker
++and physical GPU acceleration require separate hardware qualification.

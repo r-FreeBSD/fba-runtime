@@ -1,0 +1,21 @@
+{
+  "jail_identity": {
+    "jid": 25,
+    "uid": 1001,
+    "command": "imagine"
+  },
+  "uid": 1001,
+  "app_id": "org.r-freebsd.Imagine",
+  "transport": "isolated Wayland nested on Xvfb",
+  "network": false,
+  "keyboard_save_and_cancel": true,
+  "accessible_save_button": true,
+  "cancel_creates_nothing": true,
+  "existing_file_preserved": true,
+  "exact_png_bytes": true,
+  "png_sha256": "ce6912dceeef0c4e6c5a1a15cad212c615ed06cad1eedc944645c0b7c53a03b1",
+  "png_bytes": 6722,
+  "mode": "0600",
+  "no_upload_temporary_files": true,
+  "ai_generation": "real Oqelith CPU output, 64x64, one step; generated through the jailed Imagine batch CLI"
+}

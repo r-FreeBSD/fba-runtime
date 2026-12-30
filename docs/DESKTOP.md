@@ -116,3 +116,10 @@ status with polite live regions, supports keyboard focus/activation and 100–20
 scaling with scrolling. The checked combination is eframe/egui 0.34, FreeBSD
 15.1, AT-SPI and Orca 47.5. See [validation](DESKTOP-VALIDATION.md) for evidence
 and remaining toolkit/platform limitations.
+
+## Local image generation
+
+The optional `desktop.image-generation` permission exposes a bounded image-only
+Oqelith broker, with CPU-only computation unless `gpu` is also granted. It never
+exposes the full host service socket or model folders. See
+[image permissions and limits](IMAGE-GENERATION.md).

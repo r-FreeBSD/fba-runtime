@@ -1,7 +1,7 @@
 From fb47220dc77749642fdc30a5789da23cf29ef67a Mon Sep 17 00:00:00 2001
 From: tomblanchard312 <tomblanchard@outlook.com>
 Date: Wed, 30 Dec 2026 12:20:52 -0500
-Subject: [PATCH] Package Imagine for FreeBSD with user-approved PNG export
+Subject: [PATCH 1/4] Package Imagine for FreeBSD with user-approved PNG export
 
 ---
  LICENSE                                       | 202 ++++
@@ -12162,6 +12162,141 @@ index 0000000..2ce66bb
 +  "path_in_vcs": "profiling"
 +}
 \ No newline at end of file
--- 
-2.43.0
 
+From 5cac2668f504326cd367065172b6873bb19852f1 Mon Sep 17 00:00:00 2001
+From: tomblanchard312 <tomblanchard@outlook.com>
+Date: Wed, 30 Dec 2026 13:37:29 -0500
+Subject: [PATCH 2/4] Enable scoped Oqelith image generation in the Imagine FBA
+
+---
+ apps/desktop/fba.json          |  7 ++++---
+ apps/desktop/src/fba.rs        | 10 ++++++++++
+ apps/desktop/src/ui/gallery.rs |  3 +++
+ 3 files changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/apps/desktop/fba.json b/apps/desktop/fba.json
+index 3894c21..f19bc76 100644
+--- a/apps/desktop/fba.json
++++ b/apps/desktop/fba.json
+@@ -2,8 +2,8 @@
+   "app": {
+     "id": "org.r-freebsd.Imagine",
+     "name": "Tavru Imagine",
+-    "version": "0.1.0-fba1",
+-    "summary": "Native Imagine gallery with user-approved PNG export",
++    "version": "0.1.0-fba2",
++    "summary": "Image generation through Oqelith with user-approved PNG export",
+     "command": "/app/imagine",
+     "license_file": "LICENSE",
+     "permissions": {
+@@ -14,7 +14,8 @@
+       ],
+       "desktop": {
+         "file-save": true,
+-        "accessibility": true
++        "accessibility": true,
++        "image-generation": true
+       }
+     }
+   },
+diff --git a/apps/desktop/src/fba.rs b/apps/desktop/src/fba.rs
+index 8d83d9f..6e03cbc 100644
+--- a/apps/desktop/src/fba.rs
++++ b/apps/desktop/src/fba.rs
+@@ -107,3 +107,13 @@ mod tests {
+         }
+     }
+ }
++
++/// The trusted FBA launcher supplies this status; native launches leave it absent.
++pub fn image_mode() -> Option<&'static str> {
++    match std::env::var("FBA_IMAGE_MODE").ok().as_deref() {
++        Some("cpu") => Some("FBA · Image generation · CPU only"),
++        Some("auto") => Some("FBA · GPU allowed · CPU fallback"),
++        Some(_) => Some("FBA · Image generation not permitted"),
++        None => None,
++    }
++}
+diff --git a/apps/desktop/src/ui/gallery.rs b/apps/desktop/src/ui/gallery.rs
+index 86560e6..f6a1572 100644
+--- a/apps/desktop/src/ui/gallery.rs
++++ b/apps/desktop/src/ui/gallery.rs
+@@ -232,6 +232,9 @@ impl Imagine {
+                         .show(ui, |ui| {
+                             ui.set_width(ui.available_width());
+                             let connected = self.status["connected"] == true;
++                            if let Some(mode) = crate::fba::image_mode() {
++                                ui.label(mode);
++                            }
+                             ui.horizontal(|ui| {
+                                 ui.label(
+                                     RichText::new(if connected {
+
+From d45fae9e2eaa91a506201555481c3736e911f394 Mon Sep 17 00:00:00 2001
+From: tomblanchard312 <tomblanchard@outlook.com>
+Date: Wed, 30 Dec 2026 13:52:22 -0500
+Subject: [PATCH 3/4] Keep the FBA permission text within the AI status column
+
+---
+ apps/desktop/src/ui/gallery.rs | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/apps/desktop/src/ui/gallery.rs b/apps/desktop/src/ui/gallery.rs
+index f6a1572..e2480c0 100644
+--- a/apps/desktop/src/ui/gallery.rs
++++ b/apps/desktop/src/ui/gallery.rs
+@@ -232,9 +232,6 @@ impl Imagine {
+                         .show(ui, |ui| {
+                             ui.set_width(ui.available_width());
+                             let connected = self.status["connected"] == true;
+-                            if let Some(mode) = crate::fba::image_mode() {
+-                                ui.label(mode);
+-                            }
+                             ui.horizontal(|ui| {
+                                 ui.label(
+                                     RichText::new(if connected {
+@@ -251,6 +248,9 @@ impl Imagine {
+                                 );
+                                 ui.vertical(|ui| {
+                                     ui.label("On-device AI");
++                                    if let Some(mode) = crate::fba::image_mode() {
++                                        ui.label(mode);
++                                    }
+                                     ui.label(
+                                         RichText::new(if connected {
+                                             "Connected"
+
+From c85de58d2b7e4f6987631a9501379cc77d440ecc Mon Sep 17 00:00:00 2001
+From: tomblanchard312 <tomblanchard@outlook.com>
+Date: Wed, 30 Dec 2026 13:59:27 -0500
+Subject: [PATCH 4/4] Show FBA permissions beneath the app identity without
+ clipping
+
+---
+ apps/desktop/src/ui/gallery.rs | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/apps/desktop/src/ui/gallery.rs b/apps/desktop/src/ui/gallery.rs
+index e2480c0..335740d 100644
+--- a/apps/desktop/src/ui/gallery.rs
++++ b/apps/desktop/src/ui/gallery.rs
+@@ -130,6 +130,9 @@ impl Imagine {
+                         ui.label(RichText::new("TavruOS").size(15.).color(MUTED));
+                     });
+                 });
++                if let Some(mode) = crate::fba::image_mode() {
++                    ui.label(mode);
++                }
+                 ui.add_space(26.);
+                 for (page, icon, label) in [
+                     (Page::Gallery, g::IMAGE, "Gallery"),
+@@ -248,9 +251,6 @@ impl Imagine {
+                                 );
+                                 ui.vertical(|ui| {
+                                     ui.label("On-device AI");
+-                                    if let Some(mode) = crate::fba::image_mode() {
+-                                        ui.label(mode);
+-                                    }
+                                     ui.label(
+                                         RichText::new(if connected {
+                                             "Connected"

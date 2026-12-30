@@ -2,8 +2,8 @@
   "app": {
     "id": "org.r-freebsd.Imagine",
     "name": "Tavru Imagine",
-    "version": "0.1.0-fba1",
-    "summary": "Native Imagine gallery with user-approved PNG export",
+    "version": "0.1.0-fba2",
+    "summary": "Image generation through Oqelith with user-approved PNG export",
     "command": "/app/imagine",
     "license_file": "LICENSE",
     "permissions": {
@@ -14,7 +14,8 @@
       ],
       "desktop": {
         "file-save": true,
-        "accessibility": true
+        "accessibility": true,
+        "image-generation": true
       }
     }
   },

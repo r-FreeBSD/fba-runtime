@@ -35,7 +35,7 @@ class DesktopPolicyTests(unittest.TestCase):
     def test_policy_comes_from_the_authorized_helper_and_is_strictly_typed(self):
         import io, json
         policy = {"id": "org.r-freebsd.Test", "uid": gui.os.getuid(),
-                  **{key: False for key in ("wayland", "gpu", "file_open", "file_save", "notifications", "accessibility")}}
+                  **{key: False for key in ("wayland", "gpu", "file_open", "file_save", "image_generation", "notifications", "accessibility")}}
         helper = type("Helper", (), {"stdout": io.BytesIO(b"FBA_SESSION " + json.dumps(policy).encode() + b"\n")})()
         selector = type("Selector", (), {"register": lambda *_: None, "select": lambda *_, **kw: [True],
                                         "__enter__": lambda self: self, "__exit__": lambda *_: None})()

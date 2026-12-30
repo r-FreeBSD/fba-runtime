@@ -1,7 +1,7 @@
 CC?=cc
 LOCALBASE?=/usr/local
 PREFIX?=/usr/local
-VERSION?=0.4.4
+VERSION?=0.5.0
 CFLAGS?=-O2 -Wall -Wextra -Wpedantic
 CPPFLAGS+=-I$(LOCALBASE)/include -DFBA_PREFIX='"$(PREFIX)"'
 LDFLAGS+=-L$(LOCALBASE)/lib
@@ -19,6 +19,7 @@ test: fba
 	$(PYTHON) tests/test_portal.py
 	$(PYTHON) tests/test_save_portal.py
 	$(PYTHON) tests/test_imagine_fixture.py
+	$(PYTHON) tests/test_image_portal.py
 	$(PYTHON) tests/test_languages.py
 	$(PYTHON) tests/test_install.py
 	$(PYTHON) tests/test_action.py
@@ -28,7 +29,7 @@ install: fba
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/bin/fba
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-run-helper
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-session-child
-	install -m 0444 tools/fba-build.py tools/fba-gui.py tools/fba-portal.py $(DESTDIR)$(PREFIX)/libexec/
+	install -m 0444 tools/fba-build.py tools/fba-gui.py tools/fba-portal.py tools/fba-image.py $(DESTDIR)$(PREFIX)/libexec/
 	install -d $(DESTDIR)$(PREFIX)/libexec/fba-appjail/bin $(DESTDIR)$(PREFIX)/libexec/fba-appjail/share $(DESTDIR)$(PREFIX)/libexec/fba-appjail/etc/appjail
 	ln -sfn $(PREFIX)/bin/appjail $(DESTDIR)$(PREFIX)/libexec/fba-appjail/bin/appjail
 	ln -sfn $(PREFIX)/share/appjail $(DESTDIR)$(PREFIX)/libexec/fba-appjail/share/appjail
@@ -44,9 +45,13 @@ install: fba
 	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime
 	install -d $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime
 	install -d $(DESTDIR)$(PREFIX)/share/examples/fba-runtime
-	install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/FIREWALL-VALIDATION.md docs/LANGUAGE-VALIDATION.md docs/GETTING-STARTED.md docs/GITHUB-ACTION.md docs/INSTALL-VALIDATION.md docs/SAVE-AS.md docs/SAVE-AS-VALIDATION.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
+	install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/FIREWALL-VALIDATION.md docs/LANGUAGE-VALIDATION.md docs/GETTING-STARTED.md docs/GITHUB-ACTION.md docs/INSTALL-VALIDATION.md docs/SAVE-AS.md docs/SAVE-AS-VALIDATION.md docs/IMAGE-GENERATION.md docs/IMAGE-GENERATION-VALIDATION.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
 	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/images
 	install -m 0444 docs/images/README.md docs/images/hello-world.png docs/images/native-language-demo.png docs/images/save-as-dialog.png $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/images/
+	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/images/imagine-generation
+	install -m 0444 docs/images/imagine-generation/*.png docs/images/imagine-generation/README.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/images/imagine-generation/
+	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/evidence/image-generation
+	install -m 0444 docs/evidence/image-generation/*.json $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/evidence/image-generation/
 	install -m 0444 examples/hello-ui/README.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/HELLO-UI.md
 	install -m 0444 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime/LICENSE
 	install -m 0444 packaging/freebsd/doas.conf.sample $(DESTDIR)$(PREFIX)/share/examples/fba-runtime/

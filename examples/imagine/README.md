@@ -1,17 +1,17 @@
-# Package Imagine and save a PNG
+# Package Imagine with local image generation
 
-This example packages the real Rust Imagine desktop application. On FreeBSD it
-can display a private gallery image and export its PNG bytes through FBA's
-user-approved Save As portal. The demonstrated bundle is offline: no host
-folders, GPU, camera, microphone or audio grants; only Wayland, `file-save` and
-filtered accessibility access.
+Imagine can generate an image through the host's Oqelith service and save a PNG
+through a user-approved host dialog. The default FBA grants **image generation**,
+**Wayland**, **Save As** and **accessibility**. Networking and host folders remain
+disabled. Computation is CPU-only unless you separately grant **GPU** access.
 
-![Imagine confirms a PNG export inside its real FreeBSD window](../../docs/images/imagine/imagine-saved.png)
+Follow [image setup and permissions](../../docs/IMAGE-GENERATION.md) for the
+required Oqelith daemon/worker, separately installed models, optional GPU recipe
+and failure handling. See [current native evidence](../../docs/IMAGE-GENERATION-VALIDATION.md).
+The earlier [gallery/export record](../../docs/IMAGINE-VALIDATION.md) remains
+available with its original calibration screenshots; those are not AI output.
 
-This is gallery/export qualification. Oqelith generation, ComfyUI and analysis
-workers are not bundled or exposed to the app. A new private gallery starts
-empty. The screenshots use an original calibration fixture, not an AI-generated
-image or a personal library.
+![Native Imagine FBA exporting a real Oqelith-generated PNG](../../docs/images/imagine-generation/imagine-saved.png)
 
 ## Prepare a clean source checkout
 
@@ -25,14 +25,16 @@ git am /path/to/fba-runtime/examples/imagine/imagine-fba.patch
 ```
 
 Keep sibling `tavru-style` and `Oqelith` source checkouts for the path dependencies.
-The qualification record lists the exact revisions. Only the MIT client and
-protocol crates from Oqelith are compiled; its inference service is not packaged.
+The qualification record lists the exact revisions. The app bundles only the MIT Oqelith client and protocol crates. The host
+service must include `oqelith-image-policy.patch` against Oqelith `3f9dcbb`;
+apply it in a clean Oqelith checkout with `git apply`. Its inference daemon, worker
+and models stay outside the FBA.
 The patch includes the Save As client/UI, Wayland/accessibility flags, compatible
 style package alias, pinned lockfile, FBA recipe and license resources. The copy
 of `fba.json` in this folder lets developers inspect the permission/library list;
 the build uses the patched file under Imagine's `apps/desktop`.
 
-On **FreeBSD 15.1 amd64**, install FBA runtime/SDK 0.4.4 and native build tools.
+On **FreeBSD 15.1 amd64**, install FBA runtime/SDK 0.5.0 and native build tools.
 The checked build used Rust 1.98.1 and ports graphics libraries:
 
 ```sh

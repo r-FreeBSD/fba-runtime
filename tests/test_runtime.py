@@ -102,7 +102,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_desktop_permissions_fail_closed(self):
         self.manifest["permissions"]["devices"] = ["wayland"]
-        for value in ({"file-open": "yes"}, {"file-save": "yes"}, {"session-bus": True}, {"notifications\x00hidden": True}, ["file-open"]):
+        for value in ({"file-open": "yes"}, {"file-save": "yes"}, {"image-generation": "yes"}, {"session-bus": True}, {"notifications\x00hidden": True}, ["file-open"]):
             self.manifest["permissions"]["desktop"] = value
             self.cli("info", self.bundle(), success=False)
         self.manifest["permissions"]["desktop"] = {"file-open": True, "file-save": True, "notifications": True, "accessibility": True}
@@ -111,6 +111,15 @@ class RuntimeTests(unittest.TestCase):
         self.manifest["permissions"]["desktop"] = {"file-save": True}
         self.manifest["permissions"]["devices"] = ["wayland", "nested-x11"]
         self.cli("info", self.bundle(), success=False)
+        self.manifest["permissions"]["devices"] = []
+        self.cli("info", self.bundle(), success=False)
+
+    def test_image_generation_is_explicit_and_gpu_is_separate(self):
+        self.manifest["permissions"]["devices"] = ["wayland"]
+        self.manifest["permissions"]["desktop"] = {"image-generation": True}
+        self.assertIn("image-generation=cpu", self.cli("info", self.bundle()).stdout)
+        self.manifest["permissions"]["devices"].append("gpu")
+        self.assertIn("image-generation=auto", self.cli("info", self.bundle()).stdout)
         self.manifest["permissions"]["devices"] = []
         self.cli("info", self.bundle(), success=False)
 

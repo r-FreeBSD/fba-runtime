@@ -1,0 +1,12 @@
+{
+  "real_inference": true,
+  "model": "z-image-turbo-Q4_0",
+  "width": 64,
+  "height": 64,
+  "steps": 1,
+  "uid": 1001,
+  "seconds": 98.19,
+  "sha256": "ce6912dceeef0c4e6c5a1a15cad212c615ed06cad1eedc944645c0b7c53a03b1",
+  "bytes": 6722,
+  "private_png": "/var/db/fba/data/1001/org.r-freebsd.Imagine/config/Imagine/batches/e33a171cc99a2b0922b74aa5943789918e846c7a957cbfb39867b9746f797fbf/001.png"
+}

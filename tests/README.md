@@ -243,3 +243,10 @@ byte/ownership/mode checks. FreeBSD requires the matching Python SQLite extensio
 prerequisite; the Imagine FBA uses bundled SQLite and needs no Python SQLite
 module. See [the Imagine example](../examples/imagine/README.md) for native Cargo
 and real-chooser test steps and [qualification](../docs/IMAGINE-VALIDATION.md).
+
+## Local image service
+
+`python3 tests/test_image_portal.py` checks the image-only broker policy. On
+FreeBSD it also exercises real Unix peer credentials with controlled service
+responses. See [image validation](../docs/IMAGE-GENERATION-VALIDATION.md) for
+real inference and GUI evidence; fixtures do not establish model execution.

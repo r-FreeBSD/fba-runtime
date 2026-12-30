@@ -92,13 +92,14 @@ Hello World sample under the separate offline test ID `org.r-freebsd.SaveDemo`.
 ## Imagine as an FBA
 
 [The Imagine example](examples/imagine/README.md) packages the real Rust desktop
-app and demonstrates user-approved PNG export on FreeBSD 15.1 amd64. It includes
-the source integration patch, FBA recipe, an original calibration fixture, export
-verification tools and [native evidence](docs/IMAGINE-VALIDATION.md). The bundle
-runs offline with no host-folder or device grants. AI generation and service
-integration are outside this gallery/export qualification.
+app with local Oqelith image generation and user-approved PNG export. Its default
+recipe uses CPU-only inference and disables networking and host-folder access.
+An optional GPU grant permits hardware acceleration under the host's policies.
+See [image permissions and setup](docs/IMAGE-GENERATION.md) and
+[native validation](docs/IMAGE-GENERATION-VALIDATION.md).
 
-![Imagine confirms a PNG saved through the host chooser on FreeBSD](docs/images/imagine/imagine-saved.png)
+![Imagine FBA confirms export of a real Oqelith-generated image on FreeBSD](docs/images/imagine-generation/imagine-saved.png)
+
 
 ## More language examples
 

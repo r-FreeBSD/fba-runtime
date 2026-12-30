@@ -37,6 +37,7 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) libexec/fba-build.py
 @(root,wheel,0444) libexec/fba-gui.py
 @(root,wheel,0444) libexec/fba-portal.py
+@(root,wheel,0444) libexec/fba-image.py
 @(root,wheel,0444) share/doc/fba-runtime/README.md
 @(root,wheel,0444) share/doc/fba-runtime/BUNDLES.md
 @(root,wheel,0444) share/doc/fba-runtime/NETWORK.md
@@ -50,6 +51,8 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) share/doc/fba-runtime/INSTALL-VALIDATION.md
 @(root,wheel,0444) share/doc/fba-runtime/SAVE-AS.md
 @(root,wheel,0444) share/doc/fba-runtime/SAVE-AS-VALIDATION.md
+@(root,wheel,0444) share/doc/fba-runtime/IMAGE-GENERATION.md
+@(root,wheel,0444) share/doc/fba-runtime/IMAGE-GENERATION-VALIDATION.md
 @(root,wheel,0444) share/doc/fba-runtime/images/README.md
 @(root,wheel,0444) share/doc/fba-runtime/images/hello-world.png
 @(root,wheel,0444) share/doc/fba-runtime/images/native-language-demo.png
@@ -62,5 +65,11 @@ find examples -type d \( -name target -o -name dist -o -name build -o -name .zig
 while IFS= read -r source; do
     relative=${source#examples/}
     printf '@(root,wheel,0444) share/examples/fba-runtime/%s\n' "$relative" >> "$work/plist"
+done
+find docs/images/imagine-generation -type f | sort | while IFS= read -r source; do
+    printf '@(root,wheel,0444) share/doc/fba-runtime/%s\n' "${source#docs/}" >> "$work/plist"
+done
+find docs/evidence/image-generation -type f -name '*.json' | sort | while IFS= read -r source; do
+    printf '@(root,wheel,0444) share/doc/fba-runtime/%s\n' "${source#docs/}" >> "$work/plist"
 done
 pkg create -M "$work/manifest" -p "$work/plist" -r "$work/root" -o dist
