@@ -1,9 +1,11 @@
 # Build an FBA in your language
 
-These console samples show the complete source-to-bundle workflow on FreeBSD.
+These console samples show how to build, install and run an FBA on FreeBSD.
+For a first run with screenshots and an explanation of the output, use
+[Get started with FBA](../../docs/GETTING-STARTED.md).
 The existing [Rust/egui sample](../hello-ui/README.md) demonstrates a desktop UI.
-Each console recipe defaults to **network off, no host filesystem grants and no
-device grants**. They use the same runtime and permission checks as the UI.
+Each console recipe starts with **internet off, no host filesystem access and
+no device access**. They use the same runtime and permission checks as the UI.
 
 | Language | Source and instructions | Build dependency |
 | --- | --- | --- |
@@ -13,9 +15,10 @@ device grants**. They use the same runtime and permission checks as the UI.
 | Objective-C | [Hello Objective-C](../hello-objective-c/README.md) | `libobjc2`, base Clang |
 
 Install the [FBA host runtime](../../README.md#build-and-install-the-host-runtime)
-first. Compiler packages belong on the build host; you do not need to install
-those compilers on every user's machine. Build as an ordinary account on the
-intended FreeBSD release/architecture. Use a writable repository checkout. The host package also installs source copies
+first. Install a compiler only on the machine that builds the bundle. A person
+running the finished FBA does not need that compiler. Build as an ordinary
+account on the intended FreeBSD release and architecture. Use a writable repository checkout.
+The host package also installs source copies
 under `/usr/local/share/examples/fba-runtime`; copy that tree to a writable
 location before building, and use `hello-go/fba.json` rather than
 `examples/hello-go/fba.json` when working from that tree (likewise for the other
@@ -24,12 +27,13 @@ Keep the `languages` directory beside the individual sample directories: Zig and
 Objective-C share its small FreeBSD API probe. Java and Go use their own socket
 and persistence APIs.
 
-Each sample reports its language, actual ordinary UID/jail status, effective
-network declaration, public TCP result and saved launch count. It refuses to run
-outside an ordinary-user jail. The Java native launcher reads UID/jail status
+Each sample prints its language, user ID, whether it is running in a jail,
+whether internet is granted, whether the test connection worked, and a saved
+launch count. It is designed to start inside FBA rather than as a standalone
+host program. The Java native launcher reads UID/jail status
 before `exec` and passes those values to the JVM; credentials and jail membership
-are retained by `exec`. These are console/FFI/runtime examples, not GUI toolkit
-compatibility claims.
+are retained by `exec`. These examples run in a terminal. They do not test
+graphical toolkits.
 
 ## What launching does
 

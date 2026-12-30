@@ -1,5 +1,8 @@
 # Host firewall policy validation — FBA 0.4.1
 
+> The previously open install/staging findings were fixed in 0.4.3. See
+> [INSTALL-VALIDATION.md](INSTALL-VALIDATION.md) for the follow-up qualification.
+
 Target: disposable FreeBSD 15.1-RELEASE amd64 VM, AppJail 5.11.0,
 Clang 19.1.7, Python 3.12. Tests were run natively on 2026-12-30.
 This is development qualification, not production sandbox certification.

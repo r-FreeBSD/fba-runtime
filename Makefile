@@ -1,7 +1,7 @@
 CC?=cc
 LOCALBASE?=/usr/local
 PREFIX?=/usr/local
-VERSION?=0.4.2
+VERSION?=0.4.3
 CFLAGS?=-O2 -Wall -Wextra -Wpedantic
 CPPFLAGS+=-I$(LOCALBASE)/include -DFBA_PREFIX='"$(PREFIX)"'
 LDFLAGS+=-L$(LOCALBASE)/lib
@@ -18,6 +18,8 @@ test: fba
 	$(PYTHON) tests/test_build.py
 	$(PYTHON) tests/test_portal.py
 	$(PYTHON) tests/test_languages.py
+	$(PYTHON) tests/test_install.py
+	$(PYTHON) tests/test_action.py
 
 install: fba
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/libexec
@@ -26,15 +28,23 @@ install: fba
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-session-child
 	install -m 0444 tools/fba-build.py tools/fba-gui.py tools/fba-portal.py $(DESTDIR)$(PREFIX)/libexec/
 	install -d $(DESTDIR)$(PREFIX)/libexec/fba-appjail/bin $(DESTDIR)$(PREFIX)/libexec/fba-appjail/share $(DESTDIR)$(PREFIX)/libexec/fba-appjail/etc/appjail
-	ln -sf $(PREFIX)/bin/appjail $(DESTDIR)$(PREFIX)/libexec/fba-appjail/bin/appjail
-	ln -sf $(PREFIX)/share/appjail $(DESTDIR)$(PREFIX)/libexec/fba-appjail/share/appjail
-	sed 's|@PREFIX@|$(PREFIX)|g' packaging/appjail/appjail.conf > $(DESTDIR)$(PREFIX)/libexec/fba-appjail/etc/appjail/appjail.conf
-	chmod 0444 $(DESTDIR)$(PREFIX)/libexec/fba-appjail/etc/appjail/appjail.conf
+	ln -sfn $(PREFIX)/bin/appjail $(DESTDIR)$(PREFIX)/libexec/fba-appjail/bin/appjail
+	ln -sfn $(PREFIX)/share/appjail $(DESTDIR)$(PREFIX)/libexec/fba-appjail/share/appjail
+	@set -eu; \
+	  target="$(DESTDIR)$(PREFIX)/libexec/fba-appjail/etc/appjail/appjail.conf"; \
+	  rendered=$$(mktemp "$$target.XXXXXX"); \
+	  trap 'rm -f "$$rendered"' EXIT; \
+	  trap 'exit 1' HUP INT TERM; \
+	  sed 's|@PREFIX@|$(PREFIX)|g' packaging/appjail/appjail.conf > "$$rendered"; \
+	  test ! -d "$$target"; \
+	  install -S -m 0444 "$$rendered" "$$target"
 	install -m 0444 packaging/appjail/template.conf $(DESTDIR)$(PREFIX)/libexec/fba-appjail/template.conf
 	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime
 	install -d $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime
 	install -d $(DESTDIR)$(PREFIX)/share/examples/fba-runtime
-	install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/FIREWALL-VALIDATION.md docs/LANGUAGE-VALIDATION.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
+	install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/FIREWALL-VALIDATION.md docs/LANGUAGE-VALIDATION.md docs/GETTING-STARTED.md docs/GITHUB-ACTION.md docs/INSTALL-VALIDATION.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
+	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/images
+	install -m 0444 docs/images/README.md docs/images/hello-world.png docs/images/native-language-demo.png $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/images/
 	install -m 0444 examples/hello-ui/README.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/HELLO-UI.md
 	install -m 0444 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime/LICENSE
 	install -m 0444 packaging/freebsd/doas.conf.sample $(DESTDIR)$(PREFIX)/share/examples/fba-runtime/

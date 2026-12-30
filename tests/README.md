@@ -183,3 +183,32 @@ tests, leaving network policy provisioning opt-in. Recorded local native results
 are in [LANGUAGE-VALIDATION.md](../docs/LANGUAGE-VALIDATION.md); authored CI is not
 evidence of a hosted workflow run. Samples are console examples, not GUI/toolkit
 qualification.
+
+## Repeat installation and staging
+
+`test_install.py` runs actual FreeBSD `make install` calls against a private,
+simulated host prefix and staging tree. It needs a compiled `fba`; it does not
+need to install anything on the real host. When the test runner is root it drops
+the install commands to `nobody`, so the read-only configuration regression is
+still exercised without root write privileges. Native ordinary-user execution is
+also supported. Non-FreeBSD systems skip these platform-specific checks.
+
+The tests repeat staging three times, verify safe replacement of the 0444
+configuration, and compare the entire simulated host tree (including modes,
+owners, timestamps and link targets) to detect writes outside `DESTDIR`.
+Configuration symlinks to an outside file are replaced safely; directory targets
+are refused and left untouched. Rendering temporaries must be removed.
+
+## Reusable packaging Action
+
+`test_action.py` runs without privileges on Linux or FreeBSD. It checks recipe
+containment, safe package names and library paths, reserved/symlinked output
+paths, and staging the Action from its own source tree without recursion.
+`tools/fba-action.py vm` is separately exercised in a disposable native VM,
+including ordinary-user Go and Java builds. Do not run that VM setup mode on a
+workstation: it installs compiler packages and creates a dedicated build account.
+
+The example workflow `.github/workflows/package-fba.yml` uses the repository-root
+Action to package the Go sample and upload an unsigned artifact. Native helper
+results do not establish hosted wrapper success; see
+[installation/Action evidence](../docs/INSTALL-VALIDATION.md) for what was observed.
