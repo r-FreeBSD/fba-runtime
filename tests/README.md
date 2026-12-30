@@ -250,3 +250,10 @@ and real-chooser test steps and [qualification](../docs/IMAGINE-VALIDATION.md).
 FreeBSD it also exercises real Unix peer credentials with controlled service
 responses. See [image validation](../docs/IMAGE-GENERATION-VALIDATION.md) for
 real inference and GUI evidence; fixtures do not establish model execution.
+
+## Physical GPU qualification
+
+[The physical GPU procedure](../docs/PHYSICAL-GPU-TEST.md) defines hardware
+preconditions, independent rendering/inference evidence, per-app permission
+cases, screenshots and unchanged-firewall acceptance criteria. It has not yet
+been executed on an available FreeBSD physical GPU target.
