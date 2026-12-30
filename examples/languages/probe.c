@@ -1,11 +1,13 @@
 /* Shared FreeBSD API exercise for the Zig and Objective-C console samples. */
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <poll.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,7 +45,12 @@ int fba_probe(const char *language)
         fclose(file);
         if (!valid || count < 0 || count == INT_MAX) return 2;
     } else if (errno != ENOENT) return 2;
-    file = fopen("counter", "w");
+    int counter_fd = open("counter", O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+    file = NULL;
+    if (counter_fd != -1) {
+        if (fchmod(counter_fd, 0600) == 0) file = fdopen(counter_fd, "w");
+        if (file == NULL) close(counter_fd);
+    }
     if (!file) return 2;
     int written = fprintf(file, "%d\n", ++count) > 0;
     if (fclose(file) || !written) return 2;

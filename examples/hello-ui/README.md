@@ -184,3 +184,11 @@ or image content. `Some(())` confirms saving and `None` means cancellation.
 The app receives no host filename, directory or writable destination descriptor.
 The initial maximum is 64 MiB. See the [complete Save As guide](../../docs/SAVE-AS.md)
 for the wire protocol, developer integration and failure recovery.
+
+## Appearance
+
+This sample uses the requested dark surfaces, blue accents, generous spacing
+and readable controls. It intentionally packages egui's default fonts because
+the sample image exposes no host font directories. Host theme and system-font
+synchronization are not implemented; this is a documented sample limitation,
+not a claim of native desktop appearance or screen-reader speech compatibility.

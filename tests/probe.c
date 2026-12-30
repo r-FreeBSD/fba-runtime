@@ -1,4 +1,5 @@
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/sysctl.h>
 #include <sys/ptrace.h>
@@ -87,7 +88,12 @@ main(void)
 			return 6;
 		fclose(file);
 	}
-	file = fopen(state, "w");
+	int counter_fd = open(state, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+    file = NULL;
+    if (counter_fd != -1) {
+        if (fchmod(counter_fd, 0600) == 0) file = fdopen(counter_fd, "w");
+        if (file == NULL) close(counter_fd);
+    }
 	if (file == NULL) {
 		fprintf(stderr, "state write failed: %s uid=%u: %s\n", state, (unsigned)getuid(), strerror(errno));
 		return 7;
