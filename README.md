@@ -1,7 +1,7 @@
 # FreeBSD App (FBA) Runtime
 
 FBA builds application source into self-contained `.fba` bundles and launches
-their applications as ordinary users in FreeBSD jails. Its goal is a BSD application
+their applications as ordinary users in FreeBSD jails managed by AppJail. Its goal is a BSD application
 distribution and sandboxing system with trusted packages, managed runtimes,
 permissions, updates, rollback, and desktop integration.
 
@@ -34,7 +34,8 @@ array. Compilation and GUI execution refuse root privileges.
 The core workflow has been built and exercised in a disposable **FreeBSD
 15.1-RELEASE amd64** VM. It includes Ed25519 bundle verification, publisher-pinned
 updates, rollback, ordinary-user jail launch, persistent per-user app data, and
-cleanup on cancellation. See [internet/GPU validation](docs/ACCESS-VALIDATION.md) and
+cleanup on cancellation. See [AppJail backend validation](docs/BACKEND-VALIDATION.md),
+[internet/GPU validation](docs/ACCESS-VALIDATION.md) and
 [initial runtime validation](docs/VALIDATION.md) for the
 exact checks and limits, and [completion gates](docs/PROJECT_NOTES.md) for the
 work remaining before a release can claim the full application platform.
@@ -55,12 +56,16 @@ qualification, resource quotas and independent security review are release gates
 Use disposable VMs and trusted test applications. See the [security model](docs/SECURITY.md).
 FreeBSD is the initial target; other BSDs require separate backends or validation.
 
+FBA uses a private [AppJail backend](docs/BACKEND.md) for jail lifecycle.
+Existing FBA bundles, permissions, Wayland and updates retain their interfaces.
+Host AppJail configuration and firewall policy are not adopted or rewritten.
+
 ## Build and install the host runtime
 
 On FreeBSD:
 
 ```sh
-pkg install libucl doas python3 xephyr socat xauth \
+pkg install appjail libucl doas python3 xephyr socat xauth \
   sway xdg-dbus-proxy py312-pygobject gtk3
 make
 # Run the install step as administrator, or stage it with DESTDIR.

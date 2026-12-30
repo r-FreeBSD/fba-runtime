@@ -30,9 +30,8 @@ These are engineering responsibilities, not delegated agents.
 
 Related work reviewed includes FreeBSD pkg and the existing
 [AppJail](https://github.com/DtxdF/AppJail) and
-[x11appjail](https://github.com/DtxdF/x11appjail) ecosystem. Investigate reuse and
-interoperability for jail/runtime and desktop transport before implementing
-another general jail manager. FBA's proposed contract centers on signed app
+[x11appjail](https://github.com/DtxdF/x11appjail) ecosystem. FBA now uses AppJail for its isolated jail lifecycle backend; host AppJail
+configuration and networking are not adopted. Desktop mediation remains FBA-owned. FBA's proposed contract centers on signed app
 bundles, scoped permissions, app data, lifecycle, and desktop mediation.
 
 ## Acceptance and remaining work

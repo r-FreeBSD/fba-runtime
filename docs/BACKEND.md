@@ -1,0 +1,93 @@
+# AppJail backend
+
+FBA uses [AppJail](https://github.com/DtxdF/AppJail) for jail creation, startup and
+shutdown. FBA retains its `.fba` format, publisher trust, install/update/rollback,
+per-user data, native authorization, permission enforcement and desktop brokers.
+Existing bundles need no conversion or rebuild. Install the `appjail` package
+alongside the updated host runtime. AppJail 5.11.0 on FreeBSD 15.1 amd64 is the
+qualified version for this integration; other versions require validation.
+
+## Division of responsibility
+
+| Responsibility | Owner |
+| --- | --- |
+| Bundle validation/signatures and installed revisions | FBA |
+| Empty jail registration, start and stop | AppJail |
+| Runtime policy and post-start kernel-policy checks | FBA |
+| Ordinary-user execution after jail entry | FBA |
+| Device grants, writable app state and desktop mediation | FBA |
+| Internet permission, VNET interface configuration and scoped PF rules | FBA |
+
+The privileged helper invokes AppJail with fixed argument arrays and a clean
+environment. Apps cannot provide AppJail options, templates, Makejails, init
+scripts, host commands or hook locations. FBA supplies a minimal host-owned
+template with an independent VNET, persistent jail, restricted jail permissions
+and no exec hooks or automatic device mounts. It verifies the resulting kernel
+jail path and restrictions before executing app code as the ordinary caller.
+It never executes an image-supplied rc script, shell or loader as root.
+
+## Coexistence with host AppJail
+
+FBA uses a private `APPJAIL_PREFIX` under `/usr/local/libexec/fba-appjail`, with
+links to the installed AppJail executable/shared code and an FBA-owned config.
+It does not read or edit `/usr/local/etc/appjail/appjail.conf`, host AppJail
+hooks, jail templates, metadata, networks or services. Caller environment
+variables cannot override this prefix or configuration. There is no silent
+fallback to another backend if AppJail is missing or setup fails.
+
+Runtime metadata is under `/var/db/fba/appjail`, separate from AppJail's normal
+data. Each launch creates a fresh empty AppJail session at
+`jails/fba_<app-name>`, then mounts the selected FBA image at its `jail` directory.
+Only that run's device and state mounts are attached. Existing session metadata
+or a conflicting live jail causes refusal, not takeover. FBA's operation lock
+continues to serialize lifecycle operations.
+
+On exit, AppJail stops the jail, FBA removes its scoped network/device/state
+resources and image mount, then removes the owned ephemeral metadata. The
+command supervisor reaps AppJail's entire owned child process tree before cleanup,
+including on cancellation or timeout. After confirming there is no live jail or
+child mount, FBA may force-unmount only its owned nullfs image alias if a dying
+VNET jail still retains that root through TCP credentials. The source image and
+app data are retained. It never force-unmounts user state or a device mount.
+If stopping/unmounting fails, resources
+remain for administrator recovery; FBA never recursively deletes a live mounted
+session. Updates and removal also reject image-source mounts outside the app's
+installation directory.
+
+## Firewall preservation
+
+FBA does not use AppJail NAT, port exposure, virtual networks, bridge creation,
+OCI or firewall provisioning in this backend. Its private configuration disables
+AppJail firewall selection, and its jail template contains no network hooks.
+Offline apps keep an empty VNET. Internet-enabled apps keep the existing scoped
+PF implementation described in [NETWORK.md](NETWORK.md).
+
+Launching an app never reloads root PF rules, enables PF/forwarding, edits
+`/etc/pf.conf`, or adds host AppJail firewall hooks. Only FBA's owned child anchor
+and per-run states are changed. Existing root rules, unrelated anchors, tables,
+states and forwarding policy remain intact. Internet still requires the existing
+administrator-provisioned `fba/*` hooks and forwarding; without them it refuses
+launch. This backend does not bypass a host firewall denial or remove that
+provisioning requirement.
+
+## Recovery and qualification
+
+Inspect the exact jail, `/var/db/fba/appjail/jails/fba_<app-name>`, mount table,
+private devfs rules and `fba/<jail-name>` PF anchor. Stop only the identified jail
+using FBA's private AppJail instance:
+
+```sh
+# Administrator recovery only; substitute the observed FBA jail name.
+env APPJAIL_PREFIX=/usr/local/libexec/fba-appjail \
+  /usr/local/bin/appjail stop -I -- fba_Example
+```
+
+After confirming the jail is gone, unmount its observed child device/state
+mounts and image mount before removing its session metadata. Preserve the
+installed image, publisher keys and `/var/db/fba/data` app data. Never use a
+global AppJail cleanup, recursive deletion of mounted trees, or global PF flush
+to recover an FBA app.
+
+See [backend validation](BACKEND-VALIDATION.md) for the exact tests and
+[SECURITY.md](SECURITY.md) for the remaining security gates. AppJail is a trusted
+root dependency; this integration does not establish production sandbox security.

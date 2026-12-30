@@ -48,6 +48,7 @@
 #define FBA_PREFIX "/usr/local"
 #endif
 #define FBA_DB "/var/db/fba/apps"
+#define FBA_JAILDIR "/var/db/fba/appjail/jails"
 #define FBA_KEYS FBA_PREFIX "/etc/fba/keys"
 #define MAX_MANIFEST (64 * 1024)
 #define MAX_ENTRIES 100000
@@ -1097,9 +1098,10 @@ app_idle(const char *appdir, const char *id)
 	if (count <= 0)
 		return false;
 	for (int i = 0; i < count; i++) {
-		const char *on = mounts[i].f_mntonname;
+		const char *on = mounts[i].f_mntonname, *from = mounts[i].f_mntfromname;
 		size_t length = strlen(appdir);
-		if (strncmp(on, appdir, length) == 0 && (on[length] == '/' || on[length] == '\0')) {
+		if ((!strncmp(on, appdir, length) && (on[length] == '/' || !on[length])) ||
+		    (!strncmp(from, appdir, length) && (from[length] == '/' || !from[length]))) {
 			fprintf(stderr, "App has a live mount; administrator cleanup required: %s\n", on);
 			return false;
 		}
@@ -1110,6 +1112,13 @@ app_idle(const char *appdir, const char *id)
 			*p = '_';
 	if (jail_getid(jailname) != -1 || errno != ENOENT) {
 		fprintf(stderr, "App jail is active or jail state cannot be checked\n");
+		return false;
+	}
+	char backend[PATH_MAX];
+	struct stat st;
+	if (snprintf(backend, sizeof(backend), "%s/%s", FBA_JAILDIR, jailname) >= (int)sizeof(backend) ||
+	    lstat(backend, &st) == 0 || errno != ENOENT) {
+		fprintf(stderr, "AppJail session requires administrator recovery before changing this app\n");
 		return false;
 	}
 	return true;
@@ -1488,6 +1497,7 @@ prepare_gui(const char *root, const char *state, const char *token, uid_t uid, c
 }
 
 #include "access.h"
+#include "backend.h"
 
 static int
 run_app(const char *id, const char *username, const char *gui_token)
@@ -1500,6 +1510,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 	char state_source[PATH_MAX], state_target[PATH_MAX], device_target[PATH_MAX] = "", device_ruleset[16] = "";
 	int exit_code = EX_SOFTWARE, jid = -1;
 	AppNetwork net = { 0 };
+	AppBackend backend = { 0 };
 
 	if (geteuid() != 0) {
 		fprintf(stderr, "Run requires root; use the system authorization tool\n");
@@ -1530,8 +1541,10 @@ run_app(const char *id, const char *username, const char *gui_token)
 	}
 	if (m.network && !network_preflight(&net, jailname))
 		return EX_UNAVAILABLE;
+	if (!backend_prepare(&backend, jailname, root)) goto cleanup;
+	strlcpy(root, backend.root, sizeof(root));
 	if (!prepare_state(id, pw, root, state_source, state_target))
-		return EX_CANTCREAT;
+		goto cleanup;
 	if (m.gui) {
 		printf("FBA_SESSION {\"id\":\"%s\",\"uid\":%u,\"wayland\":%s,\"gpu\":%s,\"file_open\":%s,\"notifications\":%s,\"accessibility\":%s}\n",
 			m.id, (unsigned)pw->pw_uid, m.wayland ? "true" : "false", m.gpu ? "true" : "false",
@@ -1539,11 +1552,11 @@ run_app(const char *id, const char *username, const char *gui_token)
 		if (fflush(stdout) != 0 || (desktop_lifetime = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3)) == -1 ||
 			dup2(STDERR_FILENO, STDOUT_FILENO) == -1 ||
 			!prepare_gui(root, state_source, gui_token, pw->pw_uid, &m))
-			return EX_UNAVAILABLE;
+			goto cleanup;
 	}
 	if (snprintf(device_target, sizeof(device_target), "%s/dev", root) >= (int)sizeof(device_target) ||
 		!ensure_directory(device_target, 0755))
-		return EX_CANTCREAT;
+		goto cleanup;
 	char audio_device[64] = "", camera_device[64] = "";
 	int gpu_count = prepare_devices(device_target, &m, username, pw->pw_uid, pw->pw_gid,
 		device_ruleset, audio_device, camera_device);
@@ -1560,10 +1573,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 		fprintf(stderr, "Could not prepare the isolated app network\n");
 		goto cleanup;
 	}
-	jid = jail_setv(JAIL_CREATE, "name", jailname, "path", root,
-	    "host.hostname", jailname, "persist", "true", "vnet", "new",
-	    "enforce_statfs", "2", "allow.raw_sockets", "false", "allow.mount", "false",
-	    "allow.chflags", "false", "allow.set_hostname", "false", NULL);
+	jid = backend_start(&backend);
 	if (jid == -1 || interrupted) {
 		fprintf(stderr, "Could not create app jail: %s\n", jail_errmsg);
 		goto cleanup;
@@ -1622,22 +1632,14 @@ cleanup:
 		close(desktop_lifetime);
 		desktop_lifetime = -1;
 	}
-	if (jid != -1) {
-		int saved_signal = interrupted;
-		signal(SIGINT, SIG_IGN);
-		signal(SIGTERM, SIG_IGN);
-		signal(SIGHUP, SIG_IGN);
-		interrupted = 0;
-		if (jail_remove(jid) == -1) {
-			fprintf(stderr, "Could not remove jail %s; administrator cleanup required\n", jailname);
-			exit_code = EX_OSERR;
-		}
-		interrupted = saved_signal;
-	}
 	interrupted = 0;
 	signal(SIGINT, SIG_IGN);
 	signal(SIGTERM, SIG_IGN);
 	signal(SIGHUP, SIG_IGN);
+	if (!backend_stop(&backend)) {
+		fprintf(stderr, "Could not stop AppJail session %s; resources retained for administrator recovery\n", jailname);
+		return EX_OSERR;
+	}
 	if (!network_stop(&net)) {
 		fprintf(stderr, "FBA network cleanup failed; administrator recovery required\n");
 		exit_code = EX_OSERR;
@@ -1674,6 +1676,10 @@ cleanup:
 			fprintf(stderr, "Private device ruleset %s retained; administrator recovery required\n", device_ruleset);
 			exit_code = EX_OSERR;
 		}
+	}
+	if (!backend_release(&backend)) {
+		fprintf(stderr, "AppJail image mount or metadata remains; administrator recovery required\n");
+		exit_code = EX_OSERR;
 	}
 	return exit_code < 0 ? EX_SOFTWARE : exit_code;
 }

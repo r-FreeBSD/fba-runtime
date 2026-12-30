@@ -6,6 +6,9 @@ greeting counter, an explicit **Check internet** button, read-only document shar
 **Close app** button. The runtime and build tools are in
 this repository; no Linux container or Linux Flatpak file is involved.
 
+The FBA host runtime uses AppJail for jail lifecycle; this sample bundle and
+its permission/desktop contracts require no conversion.
+
 The demonstrated target is **FreeBSD 15.1-RELEASE amd64**. Use a disposable VM
 for this experimental runtime. Source compilation and the GUI run as an ordinary
 user; only installation and jail lifecycle operations require authorization.
@@ -15,7 +18,7 @@ user; only installation and jail lifecycle operations require authorization.
 As administrator, from the repository root:
 
 ```sh
-pkg install libucl doas python3 xephyr socat xauth rust \
+pkg install appjail libucl doas python3 xephyr socat xauth rust \
   sway xdg-dbus-proxy py312-pygobject gtk3 \
   mesa-dri mesa-libs wayland libxkbcommon
 make

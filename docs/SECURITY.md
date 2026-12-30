@@ -36,9 +36,15 @@ audio direction with root-owned private nodes. See DESKTOP.md for exact contract
 Administrative installation/update approves static permissions; per-use consent
 currently applies to file opening, not direct device access.
 
+AppJail runs with FBA-owned configuration and a template without image exec
+hooks. FBA verifies kernel jail restrictions before launch, supervises backend
+process trees and refuses stale sessions or mounted-image deletion. The private
+backend neither adopts host AppJail configuration nor manages its firewall.
+See [BACKEND.md](BACKEND.md) for ownership and recovery.
+
 ## Trusted components and residual exposure
 
-The FreeBSD kernel, jail/devfs/nullfs/PF implementations, root administrator,
+The FreeBSD kernel, jail/devfs/nullfs/PF implementations, AppJail, root administrator,
 installed runtime, native authentication, host desktop/compositor, proxies,
 chooser and assistive technology are trusted. A compromised broker or kernel
 driver can invalidate isolation. Shared host UID does not protect against a

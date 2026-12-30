@@ -18,7 +18,7 @@ missing libraries, duplicate outputs, and GUI privilege/input boundaries.
 Only in a disposable FreeBSD VM with console/recovery access:
 
 ```sh
-pkg install libucl doas python3 xephyr socat xauth
+pkg install appjail libucl doas python3 xephyr socat xauth
 make install
 FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 make test
 ```
@@ -91,3 +91,14 @@ manual consent, screen-reader, scaling and frontend-death checks.
 Runtime dependencies for these desktop checks additionally include Sway,
 xdg-dbus-proxy, py312-pygobject and GTK3. Rust sample tests (`cargo test --locked`)
 check persistence and strict descriptor validation, including partial replies.
+
+## AppJail backend
+
+Privileged runtime tests additionally verify that FBA ignores host AppJail
+configuration and caller overrides, refuses stale sessions without deleting
+them, and refuses removal of an image mounted outside its installation path.
+The configuration-isolation test snapshots the existing host AppJail config
+and supplies a hostile caller prefix without editing that host config.
+Cleanup includes FBA-owned AppJail image mounts and ephemeral metadata. See
+[backend validation](../docs/BACKEND-VALIDATION.md) for coexistence, interrupted
+setup, firewall canaries, and the unchanged Wayland sample demonstration.

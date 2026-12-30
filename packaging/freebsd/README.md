@@ -1,6 +1,6 @@
 # FreeBSD host installation
 
-The host runtime depends on `textproc/libucl`. OpenSSL's `libcrypto` and
+The host runtime depends on `textproc/libucl` and `sysutils/appjail`. OpenSSL's `libcrypto` and
 `libjail` are available in FreeBSD base. `libarchive` may resolve to base or
 ports; `pkg create` records the selected provider. Ordinary-user authorization
 uses `security/doas` and an administrator-reviewed rule. The SDK and graphical
@@ -39,3 +39,9 @@ versions and explicit root/wheel file ownership, and can be built as an ordinary
 user. Creation, install/use/delete were checked in a disposable FreeBSD VM; a
 Ports submission, host-package upgrade matrix, policy preservation checks, and
 signed release delivery remain gates.
+
+The package installs an isolated AppJail prefix/config/template under
+`libexec/fba-appjail`; it does not replace host AppJail configuration. See
+[backend ownership and recovery](../../docs/BACKEND.md). AppJail owns its own
+license/notices through its native dependency package. FBA does not vendor its
+implementation.

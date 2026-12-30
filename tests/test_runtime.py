@@ -62,10 +62,14 @@ class RuntimeTests(unittest.TestCase):
         jailname = "fba_" + self.id.removeprefix("org.r-freebsd.").replace(".", "_").replace("-", "_")
         subprocess.run(["/usr/sbin/jail", "-r", jailname], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=10)
-        for line in subprocess.check_output(["mount", "-p"], text=True).splitlines():
+        backend = Path("/var/db/fba/appjail/jails") / jailname
+        mounts = subprocess.check_output(["mount", "-p"], text=True).splitlines()
+        for line in sorted(mounts, key=lambda row: len(row.split()[1]), reverse=True):
             target = line.split()[1]
-            if target.startswith(str(appdir) + "/"):
+            if target.startswith(str(appdir) + "/") or target.startswith(str(backend) + "/"):
                 subprocess.run(["/sbin/umount", target], check=True, timeout=10)
+        if backend.exists():
+            shutil.rmtree(backend)
         if appdir.exists():
             shutil.rmtree(appdir)
 
@@ -167,6 +171,113 @@ class RuntimeTests(unittest.TestCase):
         self.cli("update", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
         self.assertIn("playback=ok microphone=denied chmod=denied mixer=hidden", self.cli("run", "--user", "nobody", self.id).stdout)
         self.assertEqual(before, subprocess.check_output(["stat", "-f", "%u %g %Lp", "/dev/dsp0"]))
+        self.cli("uninstall", self.id)
+
+    @unittest.skipUnless(PRIVILEGED, "requires disposable FreeBSD VM")
+    def test_backend_missing_or_interrupted_setup_fails_closed(self):
+        appdir = Path("/var/db/fba/apps") / self.id
+        self.assertFalse(appdir.exists())
+        self.addCleanup(self.clean_app, appdir)
+        state = Path("/var/db/fba/data") / str(pwd.getpwnam("nobody").pw_uid) / self.id
+        self.assertFalse(state.exists())
+        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        probe = self.work / "probe"
+        subprocess.run(["cc", "-static", "-O2", "-o", str(probe), str(ROOT / "tests/probe.c")], check=True)
+        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        entry = Path("/usr/local/libexec/fba-appjail/bin/appjail")
+        self.assertTrue(entry.is_symlink())
+        original = os.readlink(entry)
+        child_pid = self.work / "backend-child"
+        metadata = Path("/var/db/fba/appjail/jails") / ("fba_" + self.id.removeprefix("org.r-freebsd."))
+        before = [subprocess.check_output(command) for command in
+                  (["mount", "-p"], ["jls", "-n"], ["ifconfig", "-l"], ["devfs", "rule", "showsets"])]
+        try:
+            entry.unlink()
+            self.assertIn("backend is unavailable", self.cli("run", "--user", "nobody", self.id, success=False).stderr)
+            self.assertFalse(metadata.exists())
+            entry.write_text('#!/bin/sh\nif [ "$1" = start ]; then\n'
+                             ' /bin/sleep 120 &\n echo $! > ' + shlex.quote(str(child_pid)) + '\n'
+                             ' echo backend-fixture-ready >&2\n wait\nelse\n'
+                             ' exec /usr/local/bin/appjail "$@"\nfi\n')
+            entry.chmod(0o555)
+            process = subprocess.Popen([str(FBA), "run", "--user", "nobody", self.id],
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stderr, selectors.EVENT_READ)
+                    for _ in range(100):
+                        self.assertTrue(selector.select(timeout=10))
+                        line = process.stderr.readline()
+                        self.assertTrue(line, "Backend exited before its interruption fixture")
+                        if "backend-fixture-ready" in line: break
+                    else: self.fail("Backend fixture did not start")
+                process.send_signal(signal.SIGTERM)
+                process.communicate(timeout=15)
+                self.assertNotEqual(process.returncode, 0)
+                with self.assertRaises(ProcessLookupError): os.kill(int(child_pid.read_text()), 0)
+                self.assertFalse(metadata.exists())
+                self.assertEqual(before, [subprocess.check_output(command) for command in
+                                 (["mount", "-p"], ["jls", "-n"], ["ifconfig", "-l"], ["devfs", "rule", "showsets"])])
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=15)
+        finally:
+            entry.unlink(missing_ok=True)
+            entry.symlink_to(original)
+        self.cli("uninstall", self.id)
+
+    @unittest.skipUnless(PRIVILEGED, "requires disposable FreeBSD VM")
+    def test_backend_ignores_host_configuration_and_caller_overrides(self):
+        config = Path("/usr/local/etc/appjail/appjail.conf")
+        original = config.read_bytes() if config.exists() else None
+        appdir = Path("/var/db/fba/apps") / self.id
+        self.assertFalse(appdir.exists())
+        self.addCleanup(self.clean_app, appdir)
+        account = pwd.getpwnam("nobody")
+        state = Path("/var/db/fba/data") / str(account.pw_uid) / self.id
+        self.assertFalse(state.exists())
+        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        probe = self.work / "probe"
+        subprocess.run(["cc", "-static", "-O2", "-o", str(probe), str(ROOT / "tests/probe.c")], check=True)
+        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        tripwire = b'echo "FBA loaded the unrelated host AppJail config" >&2\nexit 78\n'
+        fake = self.work / "share/appjail/files"
+        fake.mkdir(parents=True)
+        (fake / "config.conf").write_bytes(tripwire)
+        result = self.cli("run", "--user", "nobody", self.id,
+                          env=dict(os.environ, APPJAIL_PREFIX=str(self.work), JAILDIR=str(self.work),
+                                   USE_FIREWALL="pf", HOOKSDIR=str(self.work)))
+        self.assertIn("jailed=1", result.stdout)
+        self.assertEqual(config.read_bytes() if config.exists() else None, original)
+        self.assertNotIn("unrelated host AppJail config", result.stderr)
+        self.cli("uninstall", self.id)
+
+    @unittest.skipUnless(PRIVILEGED, "requires disposable FreeBSD VM")
+    def test_backend_refuses_stale_sessions_and_mounted_images(self):
+        appdir = Path("/var/db/fba/apps") / self.id
+        self.assertFalse(appdir.exists())
+        self.addCleanup(self.clean_app, appdir)
+        self.cli("install", "--allow-unsigned", self.bundle())
+        backend = Path("/var/db/fba/appjail/jails") / ("fba_" + self.id.removeprefix("org.r-freebsd."))
+        backend.parent.mkdir(parents=True, exist_ok=True)
+        self.assertFalse(backend.exists())
+        backend.mkdir(mode=0o700)
+        marker = backend / "do-not-delete"
+        marker.write_text("existing backend session\n")
+        self.assertIn("administrator recovery", self.cli("run", "--user", "nobody", self.id, success=False).stderr)
+        self.cli("rollback", self.id, success=False)
+        self.cli("uninstall", self.id, success=False)
+        self.assertEqual(marker.read_text(), "existing backend session\n")
+        marker.unlink(); backend.rmdir()
+        mounted = self.work / "mounted-image"
+        mounted.mkdir()
+        revision = (appdir / "selection").read_text().splitlines()[0] if (appdir / "selection").exists() else "root"
+        subprocess.run(["mount", "-t", "nullfs", str(appdir / revision), str(mounted)], check=True)
+        try:
+            self.assertIn("live mount", self.cli("uninstall", self.id, success=False).stderr)
+        finally:
+            subprocess.run(["umount", str(mounted)], check=True)
         self.cli("uninstall", self.id)
 
     def test_relative_bundle_and_info(self):
