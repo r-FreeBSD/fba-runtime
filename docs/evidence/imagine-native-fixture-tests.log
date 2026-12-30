@@ -1,0 +1,7 @@
+test_export_verifier_checks_bytes_and_private_file_mode (__main__.ImagineFixtureTests.test_export_verifier_checks_bytes_and_private_file_mode) ... ok
+test_png_is_decodable_and_gallery_is_never_replaced (__main__.ImagineFixtureTests.test_png_is_decodable_and_gallery_is_never_replaced) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.157s
+
+OK

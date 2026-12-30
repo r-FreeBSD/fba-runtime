@@ -1,0 +1,9 @@
+{
+  "package": "fba-runtime",
+  "version": "0.5.0",
+  "pkg_integrity_check": true,
+  "broker_uid": 0,
+  "broker_mode": "0444",
+  "native_make_test": true,
+  "native_staging_tests": true
+}

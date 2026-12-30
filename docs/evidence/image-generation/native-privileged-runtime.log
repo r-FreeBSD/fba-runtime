@@ -1,0 +1,30 @@
+test_archive_boundaries (__main__.RuntimeTests.test_archive_boundaries) ... ok
+test_audio_direction_and_device_ownership (__main__.RuntimeTests.test_audio_direction_and_device_ownership) ... ok
+test_backend_ignores_host_configuration_and_caller_overrides (__main__.RuntimeTests.test_backend_ignores_host_configuration_and_caller_overrides) ... ok
+test_backend_missing_or_interrupted_setup_fails_closed (__main__.RuntimeTests.test_backend_missing_or_interrupted_setup_fails_closed) ... ok
+test_backend_refuses_stale_sessions_and_mounted_images (__main__.RuntimeTests.test_backend_refuses_stale_sessions_and_mounted_images) ... ok
+test_desktop_permissions_fail_closed (__main__.RuntimeTests.test_desktop_permissions_fail_closed) ... ok
+test_desktop_supervisor_is_never_privileged (__main__.RuntimeTests.test_desktop_supervisor_is_never_privileged) ... ok
+test_duplicate_and_symlink_ancestor (__main__.RuntimeTests.test_duplicate_and_symlink_ancestor) ... ok
+test_gpu_permission_is_explicit_and_nodes_are_reserved (__main__.RuntimeTests.test_gpu_permission_is_explicit_and_nodes_are_reserved) ... ok
+test_host_firewall_decisions_are_authoritative (__main__.RuntimeTests.test_host_firewall_decisions_are_authoritative) ... skipped 'requires explicitly provisioned, disposable policy-reload fixture'
+test_host_policy_contract (__main__.RuntimeTests.test_host_policy_contract) ... ok
+test_image_generation_is_explicit_and_gpu_is_separate (__main__.RuntimeTests.test_image_generation_is_explicit_and_gpu_is_separate) ... ok
+test_internet_permissions_preserve_host_firewall (__main__.RuntimeTests.test_internet_permissions_preserve_host_firewall) ... skipped 'requires administrator-provisioned disposable PF fixture'
+test_invalid_manifest_fields (__main__.RuntimeTests.test_invalid_manifest_fields) ... ok
+test_lifecycle_and_isolation (__main__.RuntimeTests.test_lifecycle_and_isolation) ... ok
+test_manifest_is_literal_data (__main__.RuntimeTests.test_manifest_is_literal_data) ... ok
+test_native_authorization_helper (__main__.RuntimeTests.test_native_authorization_helper) ... ok
+test_regular_input_only (__main__.RuntimeTests.test_regular_input_only) ... ok
+test_relative_bundle_and_info (__main__.RuntimeTests.test_relative_bundle_and_info) ... ok
+test_same_uid_host_process_is_not_visible_or_debuggable (__main__.RuntimeTests.test_same_uid_host_process_is_not_visible_or_debuggable) ... ok
+test_save_portal_jail_permission_update_and_rollback (__main__.RuntimeTests.test_save_portal_jail_permission_update_and_rollback) ... ok
+test_sdk_compiles_c_and_keeps_previous_output_when_compilation_fails (__main__.RuntimeTests.test_sdk_compiles_c_and_keeps_previous_output_when_compilation_fails) ... ok
+test_signatures_and_publisher_pinning (__main__.RuntimeTests.test_signatures_and_publisher_pinning) ... ok
+test_snapshot_survives_source_replacement (__main__.RuntimeTests.test_snapshot_survives_source_replacement) ... ok
+test_unsupported_grants (__main__.RuntimeTests.test_unsupported_grants) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 175.187s
+
+OK (skipped=2)

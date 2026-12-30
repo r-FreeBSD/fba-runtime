@@ -25,8 +25,13 @@ jobs:
         with:
           release: "15.1"
           prepare: |
-            pkg install -y libucl
+            pkg install -y appjail libucl doas python3 py312-sqlite3 xephyr socat xauth sway xdg-dbus-proxy py312-pygobject gtk3 zig015 go openjdk21 libobjc2
           run: |
+            set -eu
             freebsd-version
             uname -m
-            make clean all
+            make clean all CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror"
+            make package
+            pkg add dist/fba-runtime-*.pkg
+            FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 FBA_TEST_LANGUAGES=1 make test PYTHON=python3
+            pkg delete -y fba-runtime

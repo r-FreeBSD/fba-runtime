@@ -1,0 +1,43 @@
+   Compiling imagine-desktop v0.1.0 (/home/fbatest/imagine-fba-20261230/Tavru-Imagine/apps/desktop)
+    Finished `release` profile [optimized] target(s) in 16.24s
+     Running unittests src/main.rs (target/release/deps/imagine_desktop-81bfa871755f9c52)
+
+running 36 tests
+test api::tests::smoke_existing_library ... ignored
+test api::tests::image_keys_round_trip_and_reject_garbage ... ok
+test backend::comfy::tests::choices_skip_none_and_sort ... ok
+test backend::comfy::tests::saved_face_workflow_unloads_before_saving ... ok
+test backend::gallery::tests::description_follows_the_sampler_then_a_lone_encoder ... ok
+test backend::comfy::tests::vram_release_requires_every_device_to_be_empty ... ok
+test backend::gallery::tests::scores_require_unit_vectors ... ok
+test backend::gallery::tests::oqelith_history_round_trips_through_description ... ok
+test backend::memory::tests::meminfo_parsing_requires_kilobytes ... ok
+test backend::memory::tests::reserve_is_enforced ... ok
+test backend::oqelith::tests::request_limits_match_oqelith ... ok
+test backend::oqelith::tests::png_dimensions_are_checked ... ok
+test api::tests::textures_reject_bad_keys_and_unsafe_oqelith_names ... ok
+test backend::legacy::tests::migration_preserves_content_favorites_analysis_and_is_idempotent ... ok
+test backend::tests::cancellation_state_is_observable ... ok
+test backend::store::tests::timestamps_match_go_rfc3339nano ... ok
+test backend::legacy::tests::migration_refuses_collision_and_leaves_both_files_and_record ... ok
+test backend::store::tests::analysis_round_trips_and_attaches_to_items ... ok
+test backend::batch::tests::desktop_resume_imports_existing_cli_checkpoint_without_generation ... ok
+test backend::tests::oqelith_filenames_are_strict ... ok
+test backend::store::tests::history_import_is_idempotent_and_favorites_persist ... ok
+test backend::tests::private_files_are_not_overwritten ... ok
+test backend::batch::tests::rerun_skips_published_images_and_retries_only_unfinished_items ... ok
+test backend::vision::tests::temp_png_is_removed ... ok
+test expand::tests::centered_expansion_protects_original ... ok
+test expand::tests::no_expansion_has_empty_generation_mask ... ok
+test expand::tests::reject_crop_zero_and_oversized ... ok
+test fba::tests::save_waits_for_consent_and_acknowledgement ... ok
+test backend::tests::generation_refuses_while_another_stage_holds_the_gate ... ok
+test backend::tests::trash_refuses_symlinks_without_touching_the_target ... ok
+test backend::tests::expand_rejects_external_sources_and_invalid_canvases ... ok
+test backend::tests::gallery_hides_trashed_files_and_recovers_restored_metadata ... ok
+test ui::tests::populated_gallery_fits_the_content_width ... ok
+test ui::tests::native_views_render_and_missing_capabilities_disable_faces ... ok
+test backend::vision::tests::bounded_runner_captures_output_and_enforces_limits ... ok
+test api::tests::generation_without_oqelith_reports_an_error_and_finishes ... ok
+
+test result: ok. 35 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.45s

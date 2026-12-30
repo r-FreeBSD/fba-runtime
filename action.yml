@@ -1,0 +1,63 @@
+name: Package a FreeBSD app as FBA
+description: Build an existing app from an FBA recipe in FreeBSD 15.1 amd64 and upload an unsigned bundle.
+branding:
+  icon: package
+  color: blue
+inputs:
+  recipe:
+    description: Path to fba.json relative to the checked-out application repository.
+    required: false
+    default: fba.json
+  packages:
+    description: Space-separated FreeBSD package names needed to compile your app.
+    required: false
+    default: ''
+  build-library-path:
+    description: Optional colon-separated FreeBSD library directories for SDK dependency inspection, such as OpenJDK libraries.
+    required: false
+    default: ''
+  artifact-name:
+    description: Name of the uploaded workflow artifact.
+    required: false
+    default: fba-bundle
+outputs:
+  bundle-path:
+    description: Bundle path in the runner workspace.
+    value: fba-artifacts/application.fba
+  artifact-url:
+    description: Download URL for the workflow artifact, subject to GitHub access and retention rules.
+    value: ${{ steps.upload.outputs.artifact-url }}
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs and stage the SDK
+      shell: bash
+      env:
+        FBA_ACTION_ROOT: ${{ github.action_path }}
+        FBA_INPUT_RECIPE: ${{ inputs.recipe }}
+        FBA_INPUT_PACKAGES: ${{ inputs.packages }}
+        FBA_INPUT_LIBRARY_PATH: ${{ inputs.build-library-path }}
+        FBA_SDK_REF: ${{ github.action_ref }}
+      run: python3 "$FBA_ACTION_ROOT/tools/fba-action.py" stage
+    - name: Package in a disposable FreeBSD VM
+      uses: vmactions/freebsd-vm@v1
+      with:
+        release: '15.1'
+        arch: x86_64
+        sync: rsync
+        copyback: true
+        prepare: pkg install -y python3
+        run: |
+          set -eu
+          python3 .fba-action-sdk/tools/fba-action.py vm
+    - name: Upload bundle and build information
+      id: upload
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          fba-artifacts/application.fba
+          fba-artifacts/application.fba.sha256
+          fba-artifacts/build-info.json
+        if-no-files-found: error
+        compression-level: 0

@@ -1,0 +1,24 @@
+PREFIX="/usr/local" VERSION="0.4.4" sh packaging/freebsd/package.sh
+install -d /tmp/fba-package.VleR5I/root/usr/local/bin /tmp/fba-package.VleR5I/root/usr/local/libexec
+install -m 0555 fba /tmp/fba-package.VleR5I/root/usr/local/bin/fba
+install -m 0555 fba /tmp/fba-package.VleR5I/root/usr/local/libexec/fba-run-helper
+install -m 0555 fba /tmp/fba-package.VleR5I/root/usr/local/libexec/fba-session-child
+install -m 0444 tools/fba-build.py tools/fba-gui.py tools/fba-portal.py /tmp/fba-package.VleR5I/root/usr/local/libexec/
+install -d /tmp/fba-package.VleR5I/root/usr/local/libexec/fba-appjail/bin /tmp/fba-package.VleR5I/root/usr/local/libexec/fba-appjail/share /tmp/fba-package.VleR5I/root/usr/local/libexec/fba-appjail/etc/appjail
+ln -sfn /usr/local/bin/appjail /tmp/fba-package.VleR5I/root/usr/local/libexec/fba-appjail/bin/appjail
+ln -sfn /usr/local/share/appjail /tmp/fba-package.VleR5I/root/usr/local/libexec/fba-appjail/share/appjail
+install -m 0444 packaging/appjail/template.conf /tmp/fba-package.VleR5I/root/usr/local/libexec/fba-appjail/template.conf
+install -d /tmp/fba-package.VleR5I/root/usr/local/share/doc/fba-runtime
+install -d /tmp/fba-package.VleR5I/root/usr/local/share/licenses/fba-runtime
+install -d /tmp/fba-package.VleR5I/root/usr/local/share/examples/fba-runtime
+install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/FIREWALL-VALIDATION.md docs/LANGUAGE-VALIDATION.md docs/GETTING-STARTED.md docs/GITHUB-ACTION.md docs/INSTALL-VALIDATION.md docs/SAVE-AS.md docs/SAVE-AS-VALIDATION.md /tmp/fba-package.VleR5I/root/usr/local/share/doc/fba-runtime/
+install -d /tmp/fba-package.VleR5I/root/usr/local/share/doc/fba-runtime/images
+install -m 0444 docs/images/README.md docs/images/hello-world.png docs/images/native-language-demo.png docs/images/save-as-dialog.png /tmp/fba-package.VleR5I/root/usr/local/share/doc/fba-runtime/images/
+install -m 0444 examples/hello-ui/README.md /tmp/fba-package.VleR5I/root/usr/local/share/doc/fba-runtime/HELLO-UI.md
+install -m 0444 LICENSE /tmp/fba-package.VleR5I/root/usr/local/share/licenses/fba-runtime/LICENSE
+install -m 0444 packaging/freebsd/doas.conf.sample /tmp/fba-package.VleR5I/root/usr/local/share/examples/fba-runtime/
+find examples -type d \( -name target -o -name dist -o -name build -o -name .zig-cache \) -prune -o -type f -print |  while IFS= read -r source; do  relative=${source#examples/};  destination="/tmp/fba-package.VleR5I/root/usr/local/share/examples/fba-runtime/$relative";  install -d "$(dirname "$destination")";  install -m 0444 "$source" "$destination";  done
+Installing fba-runtime-0.4.4...
+package fba-runtime is already installed, forced install
+Extracting fba-runtime-0.4.4: .......... done
+Checking fba-runtime: . done

@@ -1,0 +1,6 @@
+test_save_portal_jail_permission_update_and_rollback (__main__.RuntimeTests.test_save_portal_jail_permission_update_and_rollback) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 10.833s
+
+OK

@@ -1,0 +1,28 @@
+{
+  "app": {
+    "id": "org.r-freebsd.HelloObjectiveC",
+    "name": "Hello ObjectiveC",
+    "version": "1.0.0",
+    "summary": "ObjectiveC console application and FBA permission demonstration",
+    "command": "/app/hello-objective-c",
+    "license_file": "LICENSE",
+    "permissions": {
+      "network": false,
+      "filesystem": [],
+      "devices": []
+    }
+  },
+  "build": {
+    "command": [
+      "sh",
+      "build.sh"
+    ],
+    "binary": "build/hello-objective-c",
+    "resources": [
+      {
+        "source": "LICENSE",
+        "target": "LICENSE"
+      }
+    ]
+  }
+}

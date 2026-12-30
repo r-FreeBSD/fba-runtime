@@ -1,0 +1,159 @@
+{
+  "app": {
+    "id": "org.r-freebsd.Imagine",
+    "name": "Tavru Imagine",
+    "version": "0.1.0-fba2",
+    "summary": "Image generation through Oqelith with user-approved PNG export",
+    "command": "/app/imagine",
+    "license_file": "LICENSE",
+    "permissions": {
+      "network": false,
+      "filesystem": [],
+      "devices": [
+        "wayland"
+      ],
+      "desktop": {
+        "file-save": true,
+        "accessibility": true,
+        "image-generation": true
+      }
+    }
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--release",
+      "--locked"
+    ],
+    "binary": "target/release/imagine-desktop",
+    "libraries": [
+      "/usr/local/lib/libGL.so.1",
+      "/usr/local/lib/dri/swrast_dri.so",
+      "/usr/local/lib/libEGL.so.1",
+      "/usr/local/lib/libEGL_mesa.so.0",
+      "/usr/local/lib/libgbm.so.1",
+      "/usr/local/lib/dri/iris_dri.so",
+      "/usr/local/lib/dri/radeonsi_dri.so",
+      "/usr/local/lib/dri/virtio_gpu_dri.so",
+      "/usr/local/lib/libwayland-client.so.0",
+      "/usr/local/lib/libwayland-cursor.so.0",
+      "/usr/local/lib/libwayland-egl.so.1",
+      "/usr/local/lib/libxkbcommon.so.0"
+    ],
+    "resources": [
+      {
+        "source": "../../LICENSE",
+        "target": "LICENSE"
+      },
+      {
+        "source": "../../LICENSES",
+        "target": "licenses/local"
+      },
+      {
+        "source": "../../../Oqelith/crates/client/LICENSE",
+        "target": "licenses/local/sharedai-client-MIT.txt"
+      },
+      {
+        "source": "../../../Oqelith/crates/protocol/LICENSE",
+        "target": "licenses/local/sharedai-protocol-MIT.txt"
+      },
+      {
+        "source": "../../../tavru-style/fonts/Inter-OFL.txt",
+        "target": "licenses/fonts/Inter-OFL.txt"
+      },
+      {
+        "source": "../../../tavru-style/fonts/JetBrainsMono-OFL.txt",
+        "target": "licenses/fonts/JetBrainsMono-OFL.txt"
+      },
+      {
+        "source": "../../../tavru-style/fonts/phosphor/LICENSE",
+        "target": "licenses/fonts/phosphor-MIT.txt"
+      },
+      {
+        "source": "../../../tavru-style/fonts/source-serif/OFL.md",
+        "target": "licenses/fonts/SourceSerif-OFL.txt"
+      },
+      {
+        "source": "../../LICENSE",
+        "target": "licenses/local/eridu-style-Apache-2.0.txt"
+      },
+      {
+        "source": "../../../tavru-style/README.md",
+        "target": "licenses/local/tavru-style-README.md"
+      },
+      {
+        "source": "/usr/local/share/glvnd/egl_vendor.d/50_mesa.json",
+        "target": "usr/local/share/glvnd/egl_vendor.d/50_mesa.json"
+      },
+      {
+        "source": "../../third-party-licenses/accesskit-0.25.1",
+        "target": "licenses/rust/accesskit-0.25.1"
+      },
+      {
+        "source": "../../third-party-licenses/accesskit_atspi_common-0.21.0",
+        "target": "licenses/rust/accesskit_atspi_common-0.21.0"
+      },
+      {
+        "source": "../../third-party-licenses/accesskit_consumer-0.39.1",
+        "target": "licenses/rust/accesskit_consumer-0.39.1"
+      },
+      {
+        "source": "../../third-party-licenses/accesskit_unix-0.24.0",
+        "target": "licenses/rust/accesskit_unix-0.24.0"
+      },
+      {
+        "source": "../../third-party-licenses/accesskit_winit-0.34.1",
+        "target": "licenses/rust/accesskit_winit-0.34.1"
+      },
+      {
+        "source": "../../third-party-licenses/ecolor-0.37.0",
+        "target": "licenses/rust/ecolor-0.37.0"
+      },
+      {
+        "source": "../../third-party-licenses/egui-0.37.0",
+        "target": "licenses/rust/egui-0.37.0"
+      },
+      {
+        "source": "../../third-party-licenses/egui-wgpu-0.37.0",
+        "target": "licenses/rust/egui-wgpu-0.37.0"
+      },
+      {
+        "source": "../../third-party-licenses/egui-winit-0.37.0",
+        "target": "licenses/rust/egui-winit-0.37.0"
+      },
+      {
+        "source": "../../third-party-licenses/egui_glow-0.37.0",
+        "target": "licenses/rust/egui_glow-0.37.0"
+      },
+      {
+        "source": "../../third-party-licenses/emath-0.37.0",
+        "target": "licenses/rust/emath-0.37.0"
+      },
+      {
+        "source": "../../third-party-licenses/epaint-0.37.0",
+        "target": "licenses/rust/epaint-0.37.0"
+      },
+      {
+        "source": "../../third-party-licenses/eframe-0.37.0",
+        "target": "licenses/rust/eframe-0.37.0"
+      },
+      {
+        "source": "../../third-party-licenses/gl_generator-0.14.0",
+        "target": "licenses/rust/gl_generator-0.14.0"
+      },
+      {
+        "source": "../../third-party-licenses/khronos_api-3.1.0",
+        "target": "licenses/rust/khronos_api-3.1.0"
+      },
+      {
+        "source": "../../third-party-licenses/profiling-1.0.18",
+        "target": "licenses/rust/profiling-1.0.18"
+      },
+      {
+        "source": "../../third-party-licenses/PROVENANCE.json",
+        "target": "licenses/supplemental-PROVENANCE.json"
+      }
+    ]
+  }
+}

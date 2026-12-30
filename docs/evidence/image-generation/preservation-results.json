@@ -1,0 +1,11 @@
+{
+  "snapshot_equal": true,
+  "pf_loaded": false,
+  "forwarding": "0",
+  "jails": "",
+  "doas_test_policy_removed": true,
+  "hello_counter": "11",
+  "shared_appjail_and_pf_config_unchanged": true,
+  "interfaces_mounts_unchanged": true,
+  "test_imagine_removed": true
+}

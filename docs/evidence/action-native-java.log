@@ -1,0 +1,60 @@
+Updating FreeBSD-ports repository catalogue...
+FreeBSD-ports repository is up to date.
+Updating FreeBSD-ports-kmods repository catalogue...
+FreeBSD-ports-kmods repository is up to date.
+All repositories are up to date.
+Checking integrity... done (0 conflicting)
+The most recent versions of packages are already installed
+cc -I/usr/local/include -DFBA_PREFIX='"/usr/local"' -O2 -Wall -Wextra -Wpedantic -Werror  -L/usr/local/lib -o fba src/fba.c -lucl -larchive -lcrypto -ljail
+install -d /usr/local/bin /usr/local/libexec
+install -m 0555 fba /usr/local/bin/fba
+install -m 0555 fba /usr/local/libexec/fba-run-helper
+install -m 0555 fba /usr/local/libexec/fba-session-child
+install -m 0444 tools/fba-build.py tools/fba-gui.py tools/fba-portal.py /usr/local/libexec/
+install -d /usr/local/libexec/fba-appjail/bin /usr/local/libexec/fba-appjail/share /usr/local/libexec/fba-appjail/etc/appjail
+ln -sfn /usr/local/bin/appjail /usr/local/libexec/fba-appjail/bin/appjail
+ln -sfn /usr/local/share/appjail /usr/local/libexec/fba-appjail/share/appjail
+install -m 0444 packaging/appjail/template.conf /usr/local/libexec/fba-appjail/template.conf
+install -d /usr/local/share/doc/fba-runtime
+install -d /usr/local/share/licenses/fba-runtime
+install -d /usr/local/share/examples/fba-runtime
+install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/FIREWALL-VALIDATION.md docs/LANGUAGE-VALIDATION.md docs/GETTING-STARTED.md docs/GITHUB-ACTION.md /usr/local/share/doc/fba-runtime/
+install -d /usr/local/share/doc/fba-runtime/images
+install -m 0444 docs/images/README.md docs/images/hello-world.png docs/images/native-language-demo.png /usr/local/share/doc/fba-runtime/images/
+install -m 0444 examples/hello-ui/README.md /usr/local/share/doc/fba-runtime/HELLO-UI.md
+install -m 0444 LICENSE /usr/local/share/licenses/fba-runtime/LICENSE
+install -m 0444 packaging/freebsd/doas.conf.sample /usr/local/share/examples/fba-runtime/
+find examples -type d \( -name target -o -name dist -o -name build -o -name .zig-cache \) -prune -o -type f -print |  while IFS= read -r source; do  relative=${source#examples/};  destination="/usr/local/share/examples/fba-runtime/$relative";  install -d "$(dirname "$destination")";  install -m 0444 "$source" "$destination";  done
+Compile: sh build.sh
+Name: Hello Java
+ID: org.r-freebsd.HelloJava
+Version: 1.0.0
+Summary: Java console application and FBA permission demonstration
+Runtime: FreeBSD 15.1-RELEASE / amd64
+Command: /app/hello-java
+License file: LICENSE
+Network permission: no
+Host filesystem grants: none
+GPU permission: none
+Display permission: none
+Desktop: file-open=off notifications=off accessibility=off
+Media: audio-playback=off audio-record=off camera=off
+Bundle image: /home/fbatest/fba-action-native-java-20261230/fba-artifacts/.fba-build-3o_una8f/bundle.fba (128264260 bytes)
+Runtime package list: runtime-packages.json
+Built: /home/fbatest/fba-action-native-java-20261230/fba-artifacts/application.fba
+Name: Hello Java
+ID: org.r-freebsd.HelloJava
+Version: 1.0.0
+Summary: Java console application and FBA permission demonstration
+Runtime: FreeBSD 15.1-RELEASE / amd64
+Command: /app/hello-java
+License file: LICENSE
+Network permission: no
+Host filesystem grants: none
+GPU permission: none
+Display permission: none
+Desktop: file-open=off notifications=off accessibility=off
+Media: audio-playback=off audio-record=off camera=off
+Bundle image: /home/fbatest/fba-action-native-java-20261230/fba-artifacts/application.fba (128264260 bytes)
+Runtime package list: runtime-packages.json
+Unsigned bundle: /home/fbatest/fba-action-native-java-20261230/fba-artifacts/application.fba

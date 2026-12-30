@@ -1,0 +1,125 @@
+# Desktop permissions
+
+FBA runs the GUI and desktop brokers as the invoking ordinary user. Native doas
+authorization permits only the root jail helper to launch an installed app ID.
+App permissions come from that installed, locked manifest. The AppJail
+[backend](BACKEND.md) changes jail lifecycle only; these desktop permissions and
+ordinary-user brokers retain the same contract. Installing or updating
+an app is the administrator's permission approval step; review `fba info` first.
+There is no runtime override that grants additional permissions.
+
+For a Wayland application:
+
+```json
+"permissions": {
+  "network": false,
+  "filesystem": [],
+  "devices": ["wayland"],
+  "desktop": {
+    "file-open": true,
+    "file-save": true,
+    "notifications": true,
+    "accessibility": true
+  }
+}
+```
+
+Omitted desktop permissions default to false. Unknown keys, non-booleans,
+desktop permissions without a GUI transport, and simultaneous `wayland` and
+`nested-x11` are rejected. GPU/audio/camera are separate device permissions;
+see [NETWORK.md](NETWORK.md). App dependencies are bundled userspace libraries,
+not host capability grants.
+
+## Isolated Wayland
+
+The frontend starts Sway with a private configuration, no Xwayland, no shell
+bindings, no startup commands and no included host configuration. It can nest
+under an existing X11 or Wayland session. Without the GPU grant or an accessible
+render node it uses Pixman; the sample's EGL renderer falls back to Mesa software.
+The app receives one private `WAYLAND_DISPLAY=wayland-1` socket in
+`/.fba-session`, without `DISPLAY`, host X authority, host Wayland socket or
+compositor IPC. Sway's control socket and configuration stay in a separate host
+0700 directory. The app may interact with its own compositor/display only.
+Unix descriptor passing is preserved, unlike the legacy X11 byte proxy.
+
+The compositor and brokers are part of the trusted desktop boundary. The frontend
+monitors them; failure closes the app. Native parent-death supervision terminates
+the privileged helper and ordinary desktop children if the frontend dies. A
+private lifetime pipe also cancels the helper during failed setup. Graceful
+cleanup removes the jail, mounts, owned epair/PF child rules and private devfs
+rules. Killing the privileged helper with SIGKILL or crashing the host can still
+require administrator recovery as described in NETWORK.md.
+
+`nested-x11` remains available for existing bundles through a dedicated Xephyr
+server and private cookie/proxy. It retains X11's broader protocol attack surface;
+prefer `wayland` for new applications. Neither path exposes the host X cookie.
+
+## Read-only file consent
+
+With `file-open`, the app receives `FBA_PORTAL_SOCKET=/.fba-session/portal`.
+It connects to that Unix stream and sends exactly `OPEN\n`. The ordinary-user
+broker verifies the peer UID with FreeBSD `getpeereid`, then displays a native
+GTK file chooser titled **Share a file with <app ID>**. The app cannot supply a
+host filename, dialog title, executable or action. The user selects one regular
+local file and explicitly chooses **Share read-only**, or cancels.
+
+The reply is `OK\n` plus one read-only descriptor via `SCM_RIGHTS`, `CANCEL\n`
+without a descriptor, or `ERROR\n` without a descriptor. Clients must handle
+partial stream reads, reject extra/truncated descriptor messages, set close-on-exec,
+and verify the descriptor is a read-only regular file. The sample implements this
+in `src/portal.rs`. It previews at most 4 KiB. No host path or directory is passed.
+The broker walks directory descriptors without following untrusted symlinks,
+checks the selected inode before/after opening, rejects special files, limits
+request size and cancels an unanswered chooser after five minutes. Root-owned
+non-writable directory aliases such as FreeBSD `/home` are supported.
+
+A file descriptor grants continuing read access to that file until the app closes
+it or exits; it is not a snapshot or a revocable permission. Apps with internet
+access can transmit selected data. This initial FBA-specific capability broker
+provides open/read and a separate save transaction. URI opening, print, clipboard,
+screenshot, screencast and full XDG portal integration remain separate work.
+
+Do not forward `org.freedesktop.portal.Desktop` directly to the host: upstream
+portals need an FBA app identity and permission backend, or can mistake the proxy
+for an unrestricted host application. The current filtered bus does not expose it.
+
+## Save As consent
+
+With the separate `file-save` permission, the ordinary-user broker opens a host
+Save As dialog for each request. It creates a new file in the user-selected
+location after receiving a complete, explicitly committed upload. The app
+receives no folder, path or writable host-file descriptor. Existing entries are
+never overwritten. The initial limits are 64 MiB and five minutes per upload.
+Cancellation and disconnection before commit leave the destination untouched.
+See [Save As](SAVE-AS.md) for user steps, the language-independent stream
+protocol, failure recovery and native tests. Opening files does not authorize
+saving; saving does not authorize opening files.
+
+## Filtered D-Bus and accessibility
+
+Without a grant, session/system and AT-SPI addresses point to nonexistent sockets.
+No host system bus is forwarded. Granted session access uses `xdg-dbus-proxy
+--filter`, permitting only the notification interface's four methods and its
+action/closed signals. Unrelated services and arbitrary name ownership are denied.
+Notifications are app-controlled content and should be treated as such.
+
+Accessibility additionally exposes read-only `org.a11y.Bus` settings and a
+separate filtered AT-SPI bus. Only registry registration/unregistration, registered
+event discovery and corresponding listener signals are callable. Peer discovery
+is permitted for screen readers to query the app's exported accessibility tree;
+the app cannot walk the host accessibility tree or change screen-reader settings.
+This is a deliberate trust channel to host assistive technology. Do not broaden
+it to unrestricted AT-SPI calls or `--talk=*` to resolve toolkit issues.
+
+The sample enables AccessKit, supplies named controls and a named window, announces
+status with polite live regions, supports keyboard focus/activation and 100–200%
+scaling with scrolling. The checked combination is eframe/egui 0.34, FreeBSD
+15.1, AT-SPI and Orca 47.5. See [validation](DESKTOP-VALIDATION.md) for evidence
+and remaining toolkit/platform limitations.
+
+## Local image generation
+
+The optional `desktop.image-generation` permission exposes a bounded image-only
+Oqelith broker, with CPU-only computation unless `gpu` is also granted. It never
+exposes the full host service socket or model folders. See
+[image permissions and limits](IMAGE-GENERATION.md).

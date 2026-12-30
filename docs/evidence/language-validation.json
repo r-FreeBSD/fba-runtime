@@ -1,0 +1,188 @@
+{
+  "date_utc": "2026-12-30",
+  "runtime_version": "0.4.2",
+  "base_commit": "d576434",
+  "native": {
+    "target": "FreeBSD 15.1-RELEASE amd64 amd64",
+    "packages": [
+      "appjail 5.11.0",
+      "fba-runtime 0.4.2",
+      "go 1.26_21,2",
+      "go126 1.26.12",
+      "libobjc2 2.3",
+      "openjdk21 21.0.13.1+2.1_1",
+      "zig015 0.15.2"
+    ],
+    "runtime_sha256": "bf5e0bdc37d4fc59c36cef8f89c1ced62f3c68c7ac5a7b0009e11b8493cc836a",
+    "helper_sha256": "bf5e0bdc37d4fc59c36cef8f89c1ced62f3c68c7ac5a7b0009e11b8493cc836a",
+    "installed_sdk_sha256": "59950fa524938eb76e7b904a8fa34bc4d9e98b8b284354e8f4e29276d095c86f",
+    "package_sha256": "81f084aaf978a8663ce789dff434b7836a7ff9ba1bc6fdf95ad2d4f1c829de8a",
+    "source_sha256": {
+      "tools/fba-build.py": "59950fa524938eb76e7b904a8fa34bc4d9e98b8b284354e8f4e29276d095c86f",
+      "tests/test_languages.py": "34879914910f480968a5e27351edf0aeedd454e8de811498bd84ee679b6805c1",
+      "tests/test_build.py": "c4d7af837762a3bd08761ec81b9a29774c82ace5bcf1d8ac9ff1b3f42dcf2c87",
+      "src/fba.c": "58efd72093b6ecfc5d83a7f09bb114abc70a317422d5b94f61dbcffbb590ded3",
+      "src/access.h": "e86473f95b3f6b5686b6568ed43ef75758c8435647138cc96c55ef410e62fd36",
+      "src/backend.h": "d4d2226708172fb96a02e061566927b3845e25db002eb94c93c9a8d9d1b6a708",
+      "examples/hello-zig/LICENSE": "fe2fe5f113d8c3bfbe1a040582dd38bd455556776a764721397e2e1cd908cbf3",
+      "examples/hello-zig/main.zig": "7676defab697a2ff9fa4c4f75608164190b54f6aead4cb7888d56cf4383cd2ce",
+      "examples/hello-zig/build.sh": "3c0479bc9e5240bbb4cc5978ae120b170ecc41990eaf2048dd284cd1913376ce",
+      "examples/hello-zig/fba.json": "244fd81da5c4660fc99530c6be4fe35cf4bb7c1eaa32dd53d598dfed84a9781c",
+      "examples/hello-zig/README.md": "4e9eb9e2b99bde3f08bbff8b92445f1b280fdaabcfb0640f40c56c911c2c2428",
+      "examples/hello-go/LICENSE": "fe2fe5f113d8c3bfbe1a040582dd38bd455556776a764721397e2e1cd908cbf3",
+      "examples/hello-go/build.sh": "751ca7e98d8eec04ec94ef49dead18ed79518eab47f1e6ef51e5e0b6b53b967c",
+      "examples/hello-go/fba.json": "79a442cf23a2f8a795b055b4007328bf07193d1d5cc57f3b0d10abcec61a3943",
+      "examples/hello-go/main.go": "240264c34d584730aa156fa22a970c7fb0b800fab1aab46115a9813a51400c20",
+      "examples/hello-go/README.md": "6615908ec7bf9f79a9eea71875c857cb15a9b8d1ab278d5891c312f00d6bc03e",
+      "examples/hello-java/Hello.java": "520ec66b526bfc3ea8cbcbacf37198446b8c370d94e1d0e237858ec5e4ddcf7b",
+      "examples/hello-java/LICENSE": "fe2fe5f113d8c3bfbe1a040582dd38bd455556776a764721397e2e1cd908cbf3",
+      "examples/hello-java/launcher.c": "cc81b48fcd30b593c4528a04eca2a30c2c1cc1d019b03f2f504196e8dd06655f",
+      "examples/hello-java/build.sh": "483e833204b0d8b6381f5b5382845474ca7a8c2646cb4e7bdbc8311a491858be",
+      "examples/hello-java/fba.json": "9cef0f8e61057ade702dcf1e9c883550a022b9f7a7a76f70050b46fd3d9ef778",
+      "examples/hello-java/README.md": "c242f1a571c08c18824b54f757e0cb24479455694f811a8843c6bf62eef32c84",
+      "examples/hello-objective-c/main.m": "103d8424f291d3830ae904f15acbfa51f4406174f97efd46cb4f681d64f7e5c5",
+      "examples/hello-objective-c/LICENSE": "fe2fe5f113d8c3bfbe1a040582dd38bd455556776a764721397e2e1cd908cbf3",
+      "examples/hello-objective-c/build.sh": "1f2e3d9afbd6ba192cf67cc062c2f401e9122c0d352ea15433ee713ad19716d7",
+      "examples/hello-objective-c/fba.json": "da4857e42430e9d135ad18ef31d1c02e5bdefd4dd1469a5e9fbde22f0ab68d9c",
+      "examples/hello-objective-c/README.md": "635c07f1590f90ad5e03fc517f2aff40878acfce473cc06b908d07eda0040ed7",
+      "examples/languages/README.md": "c4eec14ca75b3409ccd3ea4c4ab8446f1cd8cdc11c63f8085968d6d877603728",
+      "examples/languages/probe.c": "cd1c9516ef293e62fb6e0ee87e0a624b0df09ab18b12125e6eb530f9695002ef"
+    },
+    "samples": {
+      "zig": {
+        "id": "org.r-freebsd.HelloZig",
+        "version": "1.0.0",
+        "bytes": 1636720,
+        "sha256": "f26d64095a03561cbba6df381147d28a5093a06e48918ee77590dce1ad120106",
+        "permissions": {
+          "network": false,
+          "filesystem": [],
+          "devices": []
+        }
+      },
+      "go": {
+        "id": "org.r-freebsd.HelloGo",
+        "version": "1.0.0",
+        "bytes": 1933098,
+        "sha256": "0b500a144128fc3b52f723dfb6902bf4c77c9d4ec29f8de554b9accd2306fcfd",
+        "permissions": {
+          "network": false,
+          "filesystem": [],
+          "devices": []
+        }
+      },
+      "java": {
+        "id": "org.r-freebsd.HelloJava",
+        "version": "1.0.0",
+        "bytes": 128264498,
+        "sha256": "ab7701b8e3091332ef30d07c4b30a10324e342011e2462d921ce799a8d46df38",
+        "permissions": {
+          "network": false,
+          "filesystem": [],
+          "devices": []
+        }
+      },
+      "objective-c": {
+        "id": "org.r-freebsd.HelloObjectiveC",
+        "version": "1.0.0",
+        "bytes": 1653513,
+        "sha256": "ab17eaae3d79dafc327f738c70432ffc9cc7b305237b87202af1edb47949b050",
+        "permissions": {
+          "network": false,
+          "filesystem": [],
+          "devices": []
+        }
+      }
+    },
+    "ordinary_uid": 65534,
+    "pkg_integrity_verified": true,
+    "packaged_example_sources_and_modes_verified": true,
+    "no_compiled_outputs_in_host_package": true,
+    "pf_unloaded_forwarding_off": true,
+    "no_test_jails_mounts_interfaces_devfs_metadata_or_authorization": true,
+    "host_canary_removed": true,
+    "existing_hello_ui_and_counter_11_preserved": true,
+    "repeated_install_residue_absent": true
+  },
+  "tests": {
+    "final_native_suite": {
+      "runtime": {
+        "passed": 21,
+        "skipped": 2
+      },
+      "sdk_frontend": {
+        "passed": 15,
+        "skipped": 0
+      },
+      "file_broker": {
+        "passed": 6,
+        "skipped": 0
+      },
+      "language_offline": {
+        "passed": 4,
+        "skipped": 0
+      },
+      "total_passed": 46,
+      "skips": "two separately provisioned core PF fixture tests; existing d576434 qualification remains historical"
+    },
+    "language_host_allow": {
+      "passed": 4,
+      "internet_results_per_language": [
+        1,
+        1
+      ],
+      "revoked_result": 0
+    },
+    "language_host_egress_deny": {
+      "passed": 4,
+      "internet_results_per_language": [
+        0,
+        0
+      ],
+      "revoked_result": 0
+    },
+    "initial_offline_run": {
+      "passed": 4,
+      "status": "superseded by final package suite"
+    },
+    "strict_c_build": "passed with -Werror as ordinary fbatest account",
+    "pkg_integrity": "passed",
+    "host_package_creation": "ordinary-user fresh staging passed",
+    "rust_ui": "unchanged; not rerun in this console-language change",
+    "hosted_ci": "configured, not executed or claimed"
+  },
+  "permissions": {
+    "default_network": false,
+    "filesystem": [],
+    "devices": [],
+    "caller_network_environment_cannot_grant_access": true,
+    "grant_revoke_and_rollback_exercised": true,
+    "ordinary_uid_and_jail_checked": true,
+    "hidden_host_canary_and_pf": true,
+    "per_app_state_and_uninstall_retention": true
+  },
+  "firewall": {
+    "runtime_policy_source_unchanged": true,
+    "tests_never_reload_policy": true,
+    "disposable_qualification_harness_loaded_only_marked_vm_allow_and_egress_deny_fixtures": true,
+    "root_filter_nat_canary_disk_policy_interfaces_forwarding_devfs_snapshots_preserved_during_app_runs": true,
+    "unrelated_tracked_ssh_state_ids_preserved": true,
+    "owned_rules_nat_tables_states_cleaned": true,
+    "pf_unloaded_and_forwarding_off_after_tests": true,
+    "physical_host_firewall_configuration_not_edited": true
+  },
+  "management_recovery": {
+    "observation": "Libvirt bridge SSH became unreachable; clean reboot also received no DHCP replies. Guest tests continued and logs recorded both successful phases and cleanup.",
+    "action": "Recovered via a temporary loopback-only QEMU management transport, using the existing pinned SSH host keys.",
+    "temporary_loopback_listener_removed": true,
+    "original_vm_definition_restored_exactly": true,
+    "vm_confirmed_shut_off": true
+  },
+  "remaining_limits": [
+    "console samples only; no GUI/toolkit/accessibility qualification for these languages",
+    "FreeBSD 15.1 amd64 and recorded toolchains only",
+    "Java runtime image is not size-optimized",
+    "two prior repeated-install/staging findings remain open; fresh package staging used",
+    "unsigned local development artifacts; nothing pushed or published"
+  ]
+}
