@@ -1,0 +1,203 @@
+{
+  "date_utc": "2026-12-30",
+  "target": "FreeBSD 15.1-RELEASE amd64",
+  "runtime_version": "0.4.0",
+  "appjail_package": "5.11.0",
+  "hello_bundle_version": "0.3.0 unchanged",
+  "ordinary_user_uid": 1001,
+  "tests": {
+    "runtime": {
+      "passed": 21,
+      "skipped": 0
+    },
+    "sdk_frontend": {
+      "passed": 11,
+      "skipped": 0
+    },
+    "file_broker": {
+      "passed": 6,
+      "skipped": 0
+    },
+    "rust_sample": {
+      "passed": 3
+    },
+    "strict_c_build": "passed",
+    "clang_static_analysis": "zero diagnostics",
+    "earlier_unprovisioned_run": "all applicable tests passed; network fixture case skipped",
+    "restored_unprovisioned_lifecycle": {
+      "passed": 1,
+      "description": "normal offline lifecycle; internet fails closed with PF disabled and forwarding off"
+    }
+  },
+  "native": {
+    "runtime_sha256": "b81ace6d42a7a0882f0debbc63088971bd7131cdc1c0d6fc9c0e88931bb3003d",
+    "helper_sha256": "b81ace6d42a7a0882f0debbc63088971bd7131cdc1c0d6fc9c0e88931bb3003d",
+    "appjail_executable_sha256": "28956a688775e5eb4c4df2c144115c53ebb6d7aebbbaa377b401d1bc92683285",
+    "appjail_version": "5.11.0",
+    "hello_executable_sha256": "fe30a485993b7c18cf9cfd24c82dbec47f3d930d94c87db537cc891d191c5629",
+    "hello_fba_sha256": "513743c38a21a6fc51b6add07f8610a75bfe21be68575f8de9f87414bc5bf55f",
+    "package_sha256": "a82d895afbf08696f4028920aaadc960130514c60b165ffa5c91b42bb80abdbf",
+    "greeting_count": "11",
+    "active_revision": "revision-OZxdn4",
+    "backend_metadata_empty": true,
+    "app_mounts_empty": true,
+    "no_diagnostic_in_active_image": true,
+    "package_modes_verified": true
+  },
+  "coexistence": {
+    "host_snapshot_unchanged": true,
+    "live_ssh_state_retained": true,
+    "unrelated_appjail_retained": true,
+    "snapshots": {
+      "commands": [
+        "anchor \"fba/*\" quick all\npass all flags S/SA keep state label \"existing-host-policy\"\n",
+        "nat-anchor \"fba/*\" all\n",
+        "   192.0.2.123\n",
+        "22 /usr/local/appjail/jails/host_backend_canary/jail new\n",
+        "vtnet0 lo0\n",
+        "1\n",
+        "1\n2\n3\n4\n5\n60000\n"
+      ],
+      "/etc/pf.conf": null,
+      "/usr/local/etc/appjail/appjail.conf": "22a070f517a03040aa64bd02694f6c9d9046dc1e74e27fe934ceeb98575868fe"
+    }
+  },
+  "desktop": {
+    "transport": "native jailed Wayland; nested Sway under authenticated Xvfb",
+    "hello_counter": "11 retained",
+    "https": "certificate-verified success",
+    "file_consent": "native read-only selection and cancellation passed",
+    "filtered_buses": "notifications allowed; secrets/name owning/host accessibility tree/settings writes denied",
+    "host_paths_and_compositor_ipc": "hidden; no X11 socket",
+    "playback": "emulated OSS accepted; microphone remains denied",
+    "renderer": "llvmpipe fallback; no render node",
+    "frontend_cleanup": [
+      "SIGTERM",
+      "SIGKILL",
+      "invalid D-Bus setup"
+    ],
+    "package_integrity": "pkg check -s passed"
+  },
+  "sources": [
+    {
+      "path": "src/fba.c",
+      "sha256": "58efd72093b6ecfc5d83a7f09bb114abc70a317422d5b94f61dbcffbb590ded3",
+      "bytes": 58157
+    },
+    {
+      "path": "src/access.h",
+      "sha256": "0fa93e862669f3007f2569f51d5860c8d3dc0cc38d56703ad73adaa90a1564f8",
+      "bytes": 16060
+    },
+    {
+      "path": "src/backend.h",
+      "sha256": "d4d2226708172fb96a02e061566927b3845e25db002eb94c93c9a8d9d1b6a708",
+      "bytes": 6153
+    },
+    {
+      "path": "Makefile",
+      "sha256": "69596486908d4f579f7f2887dfbdb486e478fe9df0a359de5e42e4c2273eb560",
+      "bytes": 2569
+    },
+    {
+      "path": "packaging/freebsd/package.sh",
+      "sha256": "ac09b5addfabe26e7219300ee15a5131735134989608882772c00e55709645f7",
+      "bytes": 2224
+    },
+    {
+      "path": "packaging/appjail/appjail.conf",
+      "sha256": "adb705593a270f2118a95b8c06702ae73a543fe3505ed42de28abb5e68da08e1",
+      "bytes": 366
+    },
+    {
+      "path": "packaging/appjail/template.conf",
+      "sha256": "bdec963d12d75cd0366749182fa3652bcbece481e1ccbe081ec7e23eb20ff51d",
+      "bytes": 209
+    },
+    {
+      "path": "tests/test_runtime.py",
+      "sha256": "ad965a149f85b7c7a201ac200f48f11b05df08ee032c6a610fa4c79ff7668d52",
+      "bytes": 36428
+    },
+    {
+      "path": ".github/workflows/build.yml",
+      "sha256": "6dbb95d8c1c729c7e4c31207e99e77bee438b13c36da6ec8a80829a1d63299f9",
+      "bytes": 982
+    },
+    {
+      "path": "tools/fba-gui.py",
+      "sha256": "2b5e65e86105f5d56e292cf7c3e78d67655e1911b1661fd4b390380f43c19820",
+      "bytes": 12546
+    },
+    {
+      "path": "tools/fba-portal.py",
+      "sha256": "ca2130a310c58f3e9e56b24e986b7b9df0216c04f0d8bb9efdf866bed22102db",
+      "bytes": 7000
+    },
+    {
+      "path": "tools/fba-build.py",
+      "sha256": "2b302d31573a65d56a9333a7147e37a1c8804bbe02987471cfc51f6576437981",
+      "bytes": 12099
+    },
+    {
+      "path": "examples/hello-ui/fba.json",
+      "sha256": "2b7ab4be3f57003a09a127fbff4497e377ab05b043401d0bcff29ecf2fdadf37",
+      "bytes": 7881
+    },
+    {
+      "path": "examples/hello-ui/Cargo.lock",
+      "sha256": "1248d9008e1f3e46b17ebf28682b292535cd7bd06c2fb56d3037650a980f8c08",
+      "bytes": 95888
+    },
+    {
+      "path": "examples/hello-ui/src/main.rs",
+      "sha256": "8f13086b4f2d6776092fb16af4a69316e743a2155dc735378d5a1868928aefde",
+      "bytes": 15466
+    },
+    {
+      "path": "examples/hello-ui/src/portal.rs",
+      "sha256": "c3815dafea4d30f1c80b94a9624be10b5912149a34b18e7051cc98aa912e7648",
+      "bytes": 6804
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "dist/fba-runtime-0.4.0.pkg",
+      "sha256": "a82d895afbf08696f4028920aaadc960130514c60b165ffa5c91b42bb80abdbf",
+      "bytes": 98406
+    },
+    {
+      "path": "dist/org.r-freebsd.HelloUI-0.3.0-freebsd15.1-amd64.fba",
+      "sha256": "513743c38a21a6fc51b6add07f8610a75bfe21be68575f8de9f87414bc5bf55f",
+      "bytes": 65780620
+    },
+    {
+      "path": "dist/demo/hello-appjail-wayland-permissions.png",
+      "sha256": "66f8af8fa57f5238371dc1b4ab99bc857f180d8320b0e4a9c05aa2837ae8356e",
+      "bytes": 76697
+    },
+    {
+      "path": "dist/demo/hello-appjail-wayland-file-granted.png",
+      "sha256": "3dbb9656efbc21f529d8f1ef35da5649465cb0476b39666df1ea9069d8f19f96",
+      "bytes": 77196
+    }
+  ],
+  "cleanup": {
+    "owned_backend_metadata": "empty",
+    "active_app_mounts": "none",
+    "epairs": "none",
+    "unrelated_test_appjail": "stopped and removed through host AppJail after coexistence check",
+    "original_firewall_baseline": "PF disabled; forwarding 0; fixture and if_epair driver removed",
+    "temporary_doas_policy_and_display_credentials": "removed",
+    "installed_app_and_user_data": "retained",
+    "vm": "shut off"
+  },
+  "limits": [
+    "Only AppJail 5.11.0 / FreeBSD 15.1 amd64 qualified",
+    "Internet still requires existing administrator-provisioned FBA PF hooks and forwarding",
+    "A stopped VNET jail may retain kernel TCP credentials; only its owned nullfs alias is force-unmounted after live jail/child mount checks",
+    "No physical GPU/camera/hardware-audio or native host Wayland qualification",
+    "Full XDG portals, resource quotas and independent production sandbox review remain gates",
+    "Hosted CI and publication not performed; package is unsigned development output"
+  ]
+}

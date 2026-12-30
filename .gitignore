@@ -3,6 +3,11 @@
 /target/
 /build/
 /dist/
+/.fba-action-sdk/
+/fba-artifacts/
+/examples/hello-*/build/
+/examples/hello-*/dist/
+/examples/hello-*/.zig-cache/
 
 # Local environment and secrets
 .env
@@ -14,3 +19,10 @@
 # Editor and OS files
 .DS_Store
 *.swp
+
+# Test and analysis output
+__pycache__/
+*.plist
+
+# Native Rust desktop boundary probe
+/tests/desktop-probe/target/

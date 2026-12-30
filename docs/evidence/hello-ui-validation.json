@@ -1,0 +1,61 @@
+{
+  "platform": "FreeBSD 15.1-RELEASE amd64",
+  "source_sha256": {
+    "src/fba.c": "cff30b338fcc4bd3fa9dac0f12a6120f83ad4ef1d8e1fb3b7c59ce5b6126f76a",
+    "tools/fba-build.py": "22b04aa9ab65503efe9164c8feac37d234d57182643ff26ec9dcaf833e961d6b",
+    "tools/fba-gui.py": "91abe62fe1bcd9d67942d9511e24347eabd85438e8ace033dae9db7f0d3f48e7",
+    "examples/hello-ui/src/main.rs": "c26c05ca39d242237d4f7bd9874c18bb6dd140fe572085f7418d70543721d052",
+    "examples/hello-ui/Cargo.lock": "8776e444b8c32ea202ebe69ad329e102a7f3dce909bb360f631ca9a3f6f56d85",
+    "examples/hello-ui/fba.json": "85c47066a39bc598ae285d820e7c98748de7a6fb45fed11bd9aadaae270b6a44"
+  },
+  "checks": {
+    "native_runtime_sdk": {
+      "passed": 12,
+      "skipped": 0
+    },
+    "sdk_frontend_unit": {
+      "passed": 7
+    },
+    "rust_persistence": {
+      "passed": 1
+    },
+    "strict_c_build": true,
+    "clang_static_analysis": "no diagnostics",
+    "workflow_lint": "passed",
+    "ordinary_user_sdk_package_build": true,
+    "pkg_install_remove_reinstall": true,
+    "installed_examples_exclude_build_outputs": true,
+    "gui_sigterm_cancel_exit": 130
+  },
+  "gui": {
+    "platform": "FreeBSD 15.1-RELEASE amd64",
+    "uid": 1001,
+    "app": "org.r-freebsd.HelloUI",
+    "version": "0.1.1",
+    "before": 1,
+    "after_mouse": 2,
+    "after_keyboard": 3,
+    "reopened": 3,
+    "close_exit": 0,
+    "display": "Xvfb / dedicated authenticated Xephyr / Mesa software rendering"
+  },
+  "artifacts": {
+    "hello_ui_fba": {
+      "sha256": "5bc36db82e705b9818fb5a2fa354e1572bd730c263b5b2ec78df9cc37805ff67",
+      "bytes": 62977501
+    },
+    "sdk_pkg": {
+      "sha256": "32a9102ec293c0bd985f644edca20f5b085ab31507be5b243d163dde8637adc9",
+      "bytes": 65236
+    }
+  },
+  "not_checked": [
+    "hosted CI",
+    "real password prompt",
+    "physical GPU",
+    "screen reader",
+    "Wayland",
+    "other BSDs"
+  ],
+  "demonstrated_executable_sha256": "dedec7be125cdd9b911f339242d4198b543f085b01c134acd3c562e6da368390"
+}

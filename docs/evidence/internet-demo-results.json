@@ -1,0 +1,14 @@
+{
+  "platform": "FreeBSD 15.1-RELEASE amd64",
+  "uid": 1001,
+  "app": "org.r-freebsd.HelloUI",
+  "version": "0.2.0",
+  "before": 5,
+  "after_mouse": 6,
+  "after_keyboard": 7,
+  "reopened": 7,
+  "normal_exit": 0,
+  "network_test": "Passed: keyboard-triggered HTTPS; native screenshot shows certificate-verified success",
+  "gpu": "No DRM render nodes in VM; GL_RENDERER reports llvmpipe",
+  "display": "Xvfb / authenticated Xephyr / Mesa software"
+}

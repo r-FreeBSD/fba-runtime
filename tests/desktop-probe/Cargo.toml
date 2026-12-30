@@ -1,0 +1,10 @@
+[package]
+name = "fba-desktop-probe"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+zbus = "=5.19.2"
+libc = "=0.2.192"

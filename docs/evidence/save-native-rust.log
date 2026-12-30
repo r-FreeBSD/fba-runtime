@@ -1,0 +1,11 @@
+   Compiling fba-hello-ui v0.4.0 (/home/fbatest/fba-save-demo-20261230/examples/hello-ui)
+    Finished `release` profile [optimized] target(s) in 0.71s
+     Running unittests src/main.rs (/home/fbatest/fba-hello-demo-20261230/examples/hello-ui/target/release/deps/fba_hello_ui-4db2a49b553e0cc5)
+
+running 4 tests
+test portal::tests::malformed_and_cancelled_responses_do_not_grant_a_file ... ok
+test tests::greetings_survive_a_new_app_instance ... ok
+test portal::tests::save_waits_for_consent_and_acknowledgement ... ok
+test portal::tests::descriptors_must_be_read_only_regular_files_and_responses_can_be_partial ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s

@@ -1,0 +1,56 @@
+15.1-RELEASE
+15.1-RELEASE
+15.1-RELEASE
+FreeBSD freebsd-app-fba-test 15.1-RELEASE FreeBSD 15.1-RELEASE releng/15.1-n283562-96841ea08dcf GENERIC amd64
+FreeBSD clang version 19.1.7 (https://github.com/llvm/llvm-project.git llvmorg-19.1.7-0-gcd708029e0b2)
+libucl 0.9.4
+doas 6.4_2
+python314 3.14.11
+OpenSSL 3.5.6 7 Apr 2026 (Library: OpenSSL 3.5.6 7 Apr 2026)
+SHA256 (src/fba.c) = ae52997fc15486d3cd3a85cc302e8c6d802ebb68cf23a6df91f34d7dbedaa15d
+SHA256 (tests/probe.c) = fe58ae0928d9af81eda5a629bb2bf0fd66078ddbe53e48c884a871a653630936
+SHA256 (tests/test_runtime.py) = fa9c4db6624fbce8339b08def9dc05b7c139cfcafffd40bca86a932006da9a7c
+SHA256 (packaging/freebsd/package.sh) = ac40d0756503b99fec05d743c7011dbbd63f694ccbed09654106db0531d7c2f6
+rm -f fba
+cc -I/usr/local/include -DFBA_PREFIX='"/usr/local"' -O2 -Wall -Wextra -Wpedantic -Werror  -L/usr/local/lib -o fba src/fba.c -lucl -larchive -lcrypto -ljail
+PREFIX="/usr/local" VERSION="0.1.0" sh packaging/freebsd/package.sh
+install -d /tmp/fba-package.9sPxGW/root/usr/local/bin /tmp/fba-package.9sPxGW/root/usr/local/libexec
+install -m 0555 fba /tmp/fba-package.9sPxGW/root/usr/local/bin/fba
+install -m 0555 fba /tmp/fba-package.9sPxGW/root/usr/local/libexec/fba-run-helper
+install -d /tmp/fba-package.9sPxGW/root/usr/local/share/doc/fba-runtime
+install -d /tmp/fba-package.9sPxGW/root/usr/local/share/licenses/fba-runtime
+install -d /tmp/fba-package.9sPxGW/root/usr/local/share/examples/fba-runtime
+install -m 0444 README.md docs/BUNDLES.md /tmp/fba-package.9sPxGW/root/usr/local/share/doc/fba-runtime/
+install -m 0444 LICENSE /tmp/fba-package.9sPxGW/root/usr/local/share/licenses/fba-runtime/LICENSE
+install -m 0444 packaging/freebsd/doas.conf.sample /tmp/fba-package.9sPxGW/root/usr/local/share/examples/fba-runtime/
+Installing fba-runtime-0.1.0...
+Extracting fba-runtime-0.1.0: ...... done
+python3.14 tests/test_runtime.py
+test_archive_boundaries (__main__.RuntimeTests.test_archive_boundaries) ... ok
+test_duplicate_and_symlink_ancestor (__main__.RuntimeTests.test_duplicate_and_symlink_ancestor) ... ok
+test_invalid_manifest_fields (__main__.RuntimeTests.test_invalid_manifest_fields) ... ok
+test_lifecycle_and_isolation (__main__.RuntimeTests.test_lifecycle_and_isolation) ... ok
+test_manifest_is_literal_data (__main__.RuntimeTests.test_manifest_is_literal_data) ... ok
+test_native_authorization_helper (__main__.RuntimeTests.test_native_authorization_helper) ... ok
+test_regular_input_only (__main__.RuntimeTests.test_regular_input_only) ... ok
+test_relative_bundle_and_info (__main__.RuntimeTests.test_relative_bundle_and_info) ... ok
+test_signatures_and_publisher_pinning (__main__.RuntimeTests.test_signatures_and_publisher_pinning) ... ok
+test_snapshot_survives_source_replacement (__main__.RuntimeTests.test_snapshot_survives_source_replacement) ... ok
+test_unsupported_grants (__main__.RuntimeTests.test_unsupported_grants) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 13.794s
+
+OK
+Updating database digests format: . done
+Checking integrity... done (0 conflicting)
+Deinstallation has been requested for the following 1 packages (of 0 packages in the universe):
+
+Installed packages to be REMOVED:
+	fba-runtime: 0.1.0
+
+Number of packages to be removed: 1
+[1/1] Deinstalling fba-runtime-0.1.0...
+[1/1] Deleting files for fba-runtime-0.1.0: ...... done
+/dev/vtbd0p2		/			ufs	rw		1 1
+devfs			/dev			devfs	rw		0 0
