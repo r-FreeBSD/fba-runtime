@@ -235,3 +235,10 @@ consent and waits for a successful save acknowledgement. Run them with
 See [Save As](../docs/SAVE-AS.md) and [native evidence](../docs/SAVE-AS-VALIDATION.md).
 
 ## Local image service
+
+## Physical GPU qualification
+
+[The physical GPU procedure](../docs/PHYSICAL-GPU-TEST.md) defines hardware
+preconditions, independent rendering/inference evidence, per-app permission
+cases, screenshots and unchanged-firewall acceptance criteria. It has not yet
+been executed on an available FreeBSD physical GPU target.
