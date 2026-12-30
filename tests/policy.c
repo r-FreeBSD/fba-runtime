@@ -5,6 +5,20 @@
 
 int main(void)
 {
+	assert(valid_id("org.r-freebsd.SelectionTest"));
+	assert(!valid_id("org.r-freebsd../outside"));
+	assert(!valid_id("org.r-freebsd.a..b"));
+	assert(!valid_id("org.r-freebsd.a/b"));
+	assert(!valid_id("org.r-freebsd.a%2Fb"));
+	assert(valid_deployment("root"));
+	assert(valid_deployment("revision-aB09zZ"));
+	assert(!valid_deployment(""));
+	assert(!valid_deployment("../root"));
+	assert(!valid_deployment("revision-../abc"));
+	assert(!valid_deployment("revision-abc/12"));
+	assert(!valid_deployment("revision-abc123/.."));
+	assert(!valid_deployment("revision-abc12"));
+	assert(!valid_deployment("revision-abc1234"));
 	char good[] = "block drop all\nanchor \"fba/*\" all {\n}\npass all flags S/SA keep state (if-bound)\n";
 	char floating[] = "block drop all\nanchor \"fba/*\" all {\n}\npass all keep state\n";
 	char late_hook[] = "block drop all\npass all keep state (if-bound)\nanchor \"fba/*\" all {\n}\n";

@@ -80,6 +80,14 @@ class RuntimeTests(unittest.TestCase):
                         "-lucl", "-larchive", "-lcrypto", "-ljail"], check=True)
         subprocess.run([str(check)], check=True, capture_output=True)
 
+    @unittest.skipUnless(PRIVILEGED and os.geteuid() == 0, "requires disposable FreeBSD VM and root-owned selection fixtures")
+    def test_installed_selection_ownership_bounds_and_traversal(self):
+        check = self.work / "selection-check"
+        subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I/usr/local/include",
+                        "-L/usr/local/lib", "-o", str(check), str(ROOT / "tests/selection.c"),
+                        "-lucl", "-larchive", "-lcrypto", "-ljail"], check=True)
+        subprocess.run([str(check)], check=True, capture_output=True, timeout=15)
+
     def test_manifest_is_literal_data(self):
         self.manifest["name"] = "${FBA_TEST_LITERAL}"
         environment = dict(os.environ, FBA_TEST_LITERAL="expanded")
