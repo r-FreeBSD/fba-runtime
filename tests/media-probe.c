@@ -26,7 +26,8 @@ int main(void)
     close(fd);
     fd = open(path, O_RDONLY | O_NONBLOCK);
     if (fd != -1 || errno != EACCES) return 6;
-    if (chmod(path, 0666) != -1 || errno != EPERM) return 7;
+    /* Ownership must forbid changing the host device to owner-only permissions. */
+    if (chmod(path, 0600) != -1 || errno != EPERM) return 7;
     if (open("/dev/mixer0", O_RDWR) != -1 || open("/dev/sndstat", O_RDONLY) != -1) return 8;
     puts("playback=ok microphone=denied chmod=denied mixer=hidden core=disabled");
     return 0;
