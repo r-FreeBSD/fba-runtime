@@ -14,3 +14,7 @@
 # Editor and OS files
 .DS_Store
 *.swp
+
+# Test and analysis output
+__pycache__/
+*.plist

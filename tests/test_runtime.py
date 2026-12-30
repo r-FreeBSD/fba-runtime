@@ -1,0 +1,336 @@
+"""Public CLI regressions; privileged cases require an explicit disposable-VM opt-in."""
+import copy
+import io
+import json
+import os
+from pathlib import Path
+import platform
+import pwd
+import shutil
+import signal
+import selectors
+import shlex
+import subprocess
+import tarfile
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+FBA = ROOT / "fba"
+PRIVILEGED = os.environ.get("FBA_TEST_PRIVILEGED") == "1"
+
+
+class RuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="fba-tests-")
+        self.addCleanup(self.temp.cleanup)
+        self.work = Path(self.temp.name)
+        self.id = f"org.r-freebsd.FbaTest{os.getpid()}"
+        self.manifest = {
+            "format": "fba", "format_version": 1, "id": self.id,
+            "name": "FBA test", "version": "1", "summary": "Synthetic fixture",
+            "runtime": {"release": platform.release(), "architecture": platform.machine()},
+            "command": "/app/probe", "license_file": "LICENSE",
+            "permissions": {"network": False, "filesystem": [], "devices": []},
+        }
+
+    def cli(self, *args, success=True, **kwargs):
+        result = subprocess.run([str(FBA), *map(str, args)], capture_output=True,
+                                text=True, timeout=15, **kwargs)
+        if success:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def bundle(self, name="app.fba", manifest=None, entries=(), probe=b"fixture"):
+        path = self.work / name
+        with tarfile.open(path, "w:gz") as archive:
+            for filename, content, mode in [
+                ("manifest.json", json.dumps(manifest or self.manifest).encode(), 0o644),
+                ("app/probe", probe, 0o755), ("LICENSE", b"Synthetic test data\n", 0o644),
+            ]:
+                entry = tarfile.TarInfo(filename)
+                entry.mode, entry.size = mode, len(content)
+                archive.addfile(entry, io.BytesIO(content))
+            for entry, content in entries:
+                archive.addfile(entry, io.BytesIO(content) if content else None)
+        return path
+
+    def clean_app(self, appdir):
+        jailname = "fba_" + self.id.removeprefix("org.r-freebsd.").replace(".", "_").replace("-", "_")
+        subprocess.run(["/usr/sbin/jail", "-r", jailname], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=10)
+        for line in subprocess.check_output(["mount", "-p"], text=True).splitlines():
+            target = line.split()[1]
+            if target.startswith(str(appdir) + "/"):
+                subprocess.run(["/sbin/umount", target], check=True, timeout=10)
+        if appdir.exists():
+            shutil.rmtree(appdir)
+
+    def test_manifest_is_literal_data(self):
+        self.manifest["name"] = "${FBA_TEST_LITERAL}"
+        environment = dict(os.environ, FBA_TEST_LITERAL="expanded")
+        self.assertIn("${FBA_TEST_LITERAL}", self.cli("info", self.bundle(), env=environment).stdout)
+
+    def test_snapshot_survives_source_replacement(self):
+        check = self.work / "snapshot-check"
+        subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I/usr/local/include",
+                        "-L/usr/local/lib", "-o", str(check), str(ROOT / "tests/snapshot.c"),
+                        "-lucl", "-larchive", "-lcrypto", "-ljail"], check=True)
+        subprocess.run([str(check), str(self.bundle())], check=True, timeout=15)
+
+    def test_relative_bundle_and_info(self):
+        bundle = self.bundle()
+        self.assertIn(self.id, self.cli("info", bundle.name, cwd=self.work).stdout)
+
+    def test_invalid_manifest_fields(self):
+        for field, value in [("id", "../../escape"), ("command", "/../escape"),
+                             ("license_file", "../LICENSE"), ("name", "hidden\x00suffix"),
+                             ("format_version", 2)]:
+            with self.subTest(field=field):
+                manifest = copy.deepcopy(self.manifest)
+                manifest[field] = value
+                self.cli("info", self.bundle(manifest=manifest), success=False)
+
+    def test_unsupported_grants(self):
+        for field, value in [("filesystem", ["home"]), ("devices", ["all"]),
+                             ("network", "yes")]:
+            with self.subTest(field=field):
+                manifest = copy.deepcopy(self.manifest)
+                manifest["permissions"][field] = value
+                self.cli("info", self.bundle(manifest=manifest), success=False)
+
+    def test_archive_boundaries(self):
+        for name in ["../escape", "/tmp/escape", "a/../../escape", "a\\escape"]:
+            with self.subTest(path=name):
+                entry = tarfile.TarInfo(name)
+                entry.size = 1
+                self.cli("info", self.bundle(entries=[(entry, b"x")]), success=False)
+        for kind in [tarfile.CHRTYPE, tarfile.FIFOTYPE, tarfile.LNKTYPE]:
+            with self.subTest(kind=kind):
+                entry = tarfile.TarInfo("special")
+                entry.type, entry.linkname = kind, "LICENSE"
+                self.cli("info", self.bundle(entries=[(entry, b"")]), success=False)
+
+    def test_duplicate_and_symlink_ancestor(self):
+        duplicate = tarfile.TarInfo("./LICENSE")
+        self.cli("info", self.bundle(entries=[(duplicate, b"")]), success=False)
+        link = tarfile.TarInfo("app")
+        link.type, link.linkname = tarfile.SYMTYPE, "/tmp"
+        self.cli("info", self.bundle(entries=[(link, b"")]), success=False)
+
+    def test_regular_input_only(self):
+        fifo = self.work / "fifo"
+        os.mkfifo(fifo)
+        self.cli("info", fifo, success=False)
+        link = self.work / "link"
+        link.symlink_to(self.bundle())
+        self.cli("info", link, success=False)
+        self.cli("info", self.work, success=False)
+        empty = self.work / "empty"
+        empty.touch()
+        self.cli("info", empty, success=False)
+
+    @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_AUTH_HELPER") == "1",
+                         "requires installed helper and disposable-VM doas test policy")
+    def test_native_authorization_helper(self):
+        self.assertEqual(os.geteuid(), 0)
+        config = Path("/usr/local/etc/doas.conf")
+        self.assertFalse(config.exists(), "refusing to replace an existing doas policy")
+        probe = self.work / "probe"
+        subprocess.run(["cc", "-static", "-O2", "-o", str(probe), str(ROOT / "tests/probe.c")],
+                       check=True)
+        appdir = Path("/var/db/fba/apps") / self.id
+        state = Path("/var/db/fba/data") / str(pwd.getpwnam("nobody").pw_uid) / self.id
+        self.assertFalse(appdir.exists())
+        self.assertFalse(state.exists())
+        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        self.addCleanup(self.clean_app, appdir)
+        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        config.write_text("permit nopass nobody as root cmd /usr/local/libexec/fba-run-helper\n")
+        config.chmod(0o600)
+        self.addCleanup(lambda: config.unlink(missing_ok=True))
+        command = "/usr/local/bin/fba run " + self.id
+        result = subprocess.run(["su", "-m", "nobody", "-c", command], capture_output=True,
+                                text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("uid=65534 jailed=1", result.stdout)
+        result = subprocess.run(["su", "-m", "nobody", "-c",
+                                 "DOAS_USER=root " + command], capture_output=True,
+                                text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("uid=65534 jailed=1", result.stdout)
+        result = subprocess.run(["su", "-m", "nobody", "-c",
+                                 "/usr/local/bin/doas /usr/local/libexec/fba-run-helper uninstall " + self.id],
+                                capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(result.returncode, 0)
+        result = subprocess.run(["/usr/local/libexec/fba-run-helper", self.id],
+                                capture_output=True, text=True, timeout=15,
+                                env={"PATH": "/usr/bin:/bin"})
+        self.assertNotEqual(result.returncode, 0)
+        config.unlink()
+        result = subprocess.run(["su", "-m", "nobody", "-c", command], capture_output=True,
+                                text=True, timeout=15)
+        self.assertNotEqual(result.returncode, 0)
+        self.cli("uninstall", self.id)
+
+    @unittest.skipUnless(PRIVILEGED, "requires disposable VM and root-managed test key")
+    def test_signatures_and_publisher_pinning(self):
+        self.assertEqual(os.geteuid(), 0)
+        keys = Path("/usr/local/etc/fba/keys")
+        keys.mkdir(parents=True, exist_ok=True, mode=0o755)
+        publisher = f"fba-test-{os.getpid()}"
+        public = keys / (publisher + ".pem")
+        other = keys / (publisher + "-other.pem")
+        self.assertFalse(public.exists())
+        self.assertFalse(other.exists())
+        self.addCleanup(lambda: public.unlink(missing_ok=True))
+        self.addCleanup(lambda: other.unlink(missing_ok=True))
+        private = self.work / "private.pem"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "Ed25519", "-out", str(private)],
+                       check=True, capture_output=True)
+        subprocess.run(["openssl", "pkey", "-in", str(private), "-pubout", "-out", str(public)],
+                       check=True, capture_output=True)
+        shutil.copyfile(public, other)
+        bundle = self.bundle()
+        signature = self.work / "app.sig"
+
+        def sign():
+            subprocess.run(["openssl", "pkeyutl", "-sign", "-inkey", str(private),
+                            "-rawin", "-in", str(bundle), "-out", str(signature)],
+                           check=True, capture_output=True)
+
+        def signed(command, key=publisher, **kwargs):
+            return self.cli(command, "--key", key, "--signature", signature, bundle, **kwargs)
+
+        sign()
+        signed("verify")
+        signed("verify", key="../escape", success=False)
+        signed("verify", key="missing-publisher", success=False)
+        signature.write_bytes(b"bad")
+        signed("verify", success=False)
+        signature.write_bytes(bytes(64))
+        signed("verify", success=False)
+        sign()
+        public.chmod(0o666)
+        signed("verify", success=False)
+        public.chmod(0o644)
+        sign()
+        with bundle.open("ab") as output:
+            output.write(b"tampered")
+        signed("verify", success=False)
+        bundle = self.bundle()
+        sign()
+        appdir = Path("/var/db/fba/apps") / self.id
+        self.assertFalse(appdir.exists())
+        self.addCleanup(self.clean_app, appdir)
+        self.cli("install", bundle, success=False)
+        signed("install")
+        self.manifest["version"] = "2"
+        bundle = self.bundle()
+        sign()
+        self.cli("update", "--allow-unsigned", bundle, success=False)
+        signed("update", key=publisher + "-other", success=False)
+        signed("update")
+        self.cli("rollback", self.id)
+        self.cli("uninstall", self.id)
+
+    @unittest.skipUnless(PRIVILEGED, "requires disposable FreeBSD VM and FBA_TEST_PRIVILEGED=1")
+    def test_lifecycle_and_isolation(self):
+        self.assertEqual(platform.system(), "FreeBSD")
+        self.assertEqual(os.geteuid(), 0)
+        appdir = Path("/var/db/fba/apps") / self.id
+        self.assertFalse(appdir.exists(), "refusing to overwrite an existing app")
+        probe = self.work / "probe"
+        subprocess.run(["cc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-o", str(probe), str(ROOT / "tests/probe.c")], check=True)
+        account = "nobody"
+        state = Path("/var/db/fba/data") / str(pwd.getpwnam(account).pw_uid) / self.id
+        self.assertFalse(state.exists())
+        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        host_file = Path("/etc/fba-host-only")
+        self.assertFalse(host_file.exists())
+        host_file.write_text("host-only sentinel\n")
+        self.addCleanup(host_file.unlink)
+        self.addCleanup(self.clean_app, appdir)
+        forwarding = subprocess.check_output(["sysctl", "-n", "net.inet.ip.forwarding"])
+        mounts = subprocess.check_output(["mount", "-p"])
+        jails = subprocess.check_output(["jls", "-n"])
+        interfaces = subprocess.check_output(["ifconfig", "-l"])
+        bundle = self.bundle(probe=probe.read_bytes())
+        self.cli("install", "--allow-unsigned", bundle)
+        self.cli("install", "--allow-unsigned", bundle, success=False)
+        self.assertIn(self.id, self.cli("list").stdout)
+        self.cli("rollback", self.id, success=False)
+        run = self.cli("run", "--user", account, self.id)
+        self.assertIn("jailed=1", run.stdout)
+        self.assertIn("state=1", run.stdout)
+        self.cli("run", "--user", "root", self.id, success=False)
+        self.cli("run", "--user", "fba-no-such-account", self.id, success=False)
+        self.cli("update", "--allow-unsigned", bundle, success=False)
+        self.manifest["version"] = "2"
+        updated = self.bundle(name="v2.fba", probe=probe.read_bytes())
+        self.cli("update", "--allow-unsigned", updated)
+        self.assertIn("2", self.cli("list").stdout)
+        self.assertIn("state=2", self.cli("run", "--user", account, self.id).stdout)
+        self.cli("rollback", self.id)
+        self.assertIn("1", self.cli("list").stdout)
+        self.cli("rollback", self.id)
+        self.cli("run", "--user", account, self.id)
+        corrupt = self.work / "bad.fba"
+        corrupt.write_bytes(b"not an archive")
+        self.cli("update", "--allow-unsigned", corrupt, success=False)
+        self.cli("run", "--user", account, self.id)
+        self.manifest["version"] = "3"
+        self.manifest["permissions"]["network"] = True
+        self.cli("update", "--allow-unsigned", self.bundle(name="network.fba", probe=probe.read_bytes()))
+        self.assertIn("scoped network backend", self.cli(
+            "run", "--user", account, self.id, success=False).stderr)
+        self.assertEqual(forwarding, subprocess.check_output(
+            ["sysctl", "-n", "net.inet.ip.forwarding"]))
+        self.cli("rollback", self.id)
+        sleeper = self.work / "sleeper"
+        subprocess.run(["cc", "-static", "-DFBA_TEST_SLEEP", "-O2", "-Wall", "-Wextra",
+                        "-Werror", "-o", str(sleeper), str(ROOT / "tests/probe.c")], check=True)
+        self.manifest["version"] = "4"
+        self.manifest["permissions"]["network"] = False
+        self.cli("update", "--allow-unsigned", self.bundle(name="sleeper.fba", probe=sleeper.read_bytes()))
+        process = subprocess.Popen([str(FBA), "run", "--user", account, self.id],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: process.kill() if process.poll() is None else None)
+        with selectors.DefaultSelector() as selector:
+            selector.register(process.stdout, selectors.EVENT_READ)
+            self.assertTrue(selector.select(timeout=10), "jailed app did not start")
+            self.assertIn("jailed=1", process.stdout.readline())
+        self.cli("uninstall", self.id, success=False)
+        self.cli("update", "--allow-unsigned", updated, success=False)
+        self.cli("rollback", self.id, success=False)
+        process.send_signal(signal.SIGTERM)
+        stdout, stderr = process.communicate(timeout=10)
+        self.assertEqual(process.returncode, 128 + signal.SIGTERM, stdout + stderr)
+        self.cli("rollback", self.id)
+        self.cli("run", "--user", account, self.id)
+        self.work.chmod(0o755)
+        public_fba = self.work / "fba"
+        shutil.copyfile(FBA, public_fba)
+        public_fba.chmod(0o755)
+        result = subprocess.run(["su", "-m", account, "-c", shlex.quote(str(public_fba)) + " list"],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.id, result.stdout)
+        result = subprocess.run(["su", "-m", account, "-c",
+                                 shlex.quote(str(public_fba)) + " uninstall " + self.id],
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.cli("uninstall", self.id)
+        self.assertFalse(appdir.exists())
+        self.assertTrue((state / "counter").exists(), "uninstall must preserve user data")
+        self.assertEqual(mounts, subprocess.check_output(["mount", "-p"]))
+        self.assertEqual(jails, subprocess.check_output(["jls", "-n"]))
+        self.assertEqual(interfaces, subprocess.check_output(["ifconfig", "-l"]))
+        self.cli("uninstall", self.id, success=False)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

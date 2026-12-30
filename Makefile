@@ -1,14 +1,36 @@
 CC?=cc
+LOCALBASE?=/usr/local
+PREFIX?=/usr/local
+VERSION?=0.1.0
 CFLAGS?=-O2 -Wall -Wextra -Wpedantic
-CPPFLAGS?=
-LDLIBS+=-lucl -larchive -lmd
+CPPFLAGS+=-I$(LOCALBASE)/include -DFBA_PREFIX='"$(PREFIX)"'
+LDFLAGS+=-L$(LOCALBASE)/lib
+LDLIBS+=-lucl -larchive -lcrypto -ljail
+PYTHON?=python3
 
 all: fba
 
 fba: src/fba.c
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ src/fba.c $(LDLIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ src/fba.c $(LDLIBS)
+
+test: fba
+	$(PYTHON) tests/test_runtime.py
+
+install: fba
+	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/libexec
+	install -m 0555 fba $(DESTDIR)$(PREFIX)/bin/fba
+	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-run-helper
+	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime
+	install -d $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime
+	install -d $(DESTDIR)$(PREFIX)/share/examples/fba-runtime
+	install -m 0444 README.md docs/BUNDLES.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
+	install -m 0444 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime/LICENSE
+	install -m 0444 packaging/freebsd/doas.conf.sample $(DESTDIR)$(PREFIX)/share/examples/fba-runtime/
+
+package: fba
+	PREFIX="$(PREFIX)" VERSION="$(VERSION)" sh packaging/freebsd/package.sh
 
 clean:
 	rm -f fba
 
-.PHONY: all clean
+.PHONY: all test install package clean

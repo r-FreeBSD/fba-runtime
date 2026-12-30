@@ -1,0 +1,3 @@
+# Replace alice with the authorized desktop account. Authentication is required.
+# This helper accepts exactly one app ID and always uses doas's caller identity.
+permit alice as root cmd /usr/local/libexec/fba-run-helper

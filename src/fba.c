@@ -1,8 +1,8 @@
 #define _WITH_GETLINE
 #include <sys/types.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
+#include <sys/mman.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
 #include <archive.h>
 #include <archive_entry.h>
 #include <ctype.h>
@@ -10,7 +10,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
-#include <libgen.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -21,15 +20,22 @@
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
-#include <sys/sysctl.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <sysexits.h>
 #include <unistd.h>
+#include <time.h>
 #include <ucl.h>
 #include <pwd.h>
+#include <grp.h>
+#include <sys/jail.h>
+#include <jail.h>
 
+#ifndef FBA_PREFIX
+#define FBA_PREFIX "/usr/local"
+#endif
 #define FBA_DB "/var/db/fba/apps"
+#define FBA_KEYS FBA_PREFIX "/etc/fba/keys"
 #define MAX_MANIFEST (64 * 1024)
 #define MAX_ENTRIES 100000
 #define MAX_ARCHIVE_BYTES (1024ULL * 1024ULL * 1024ULL)
@@ -60,14 +66,11 @@ typedef struct {
 } EntryList;
 
 static volatile sig_atomic_t interrupted;
-static bool capture_command(const char *, char *const [], char *, size_t, int *);
-static bool valid_interface(const char *);
 
 static void
 on_signal(int sig)
 {
-	(void)sig;
-	interrupted = 1;
+	interrupted = sig;
 }
 
 static void
@@ -76,9 +79,14 @@ usage(void)
 	fprintf(stderr,
 	    "Usage:\n"
 	    "  fba info <bundle.fba>\n"
-	    "  fba install <bundle.fba>\n"
+	    "  fba install --key <publisher> --signature <bundle.sig> <bundle.fba>\n"
+	    "  fba update --key <publisher> --signature <bundle.sig> <bundle.fba>\n"
+	    "  fba verify --key <publisher> --signature <bundle.sig> <bundle.fba>\n"
+	    "  fba install|update --allow-unsigned <bundle.fba> (development only)\n"
+	    "  fba rollback <app-id>\n"
 	    "  fba list\n"
-	    "  fba run --user <account> <app-id>\n"
+	    "  fba run <app-id> (native doas authorization)\n"
+	    "  fba run --user <account> <app-id> (administrator)\n"
 	    "  fba uninstall <app-id>\n");
 }
 
@@ -98,9 +106,10 @@ static bool
 copy_string(const ucl_object_t *obj, char *out, size_t cap, const char *field)
 {
 	const char *s;
+	size_t len;
 	if (obj == NULL || ucl_object_type(obj) != UCL_STRING ||
-	    (s = ucl_object_tostring(obj)) == NULL || !safe_text(s) ||
-	    strlen(s) >= cap) {
+	    (s = ucl_object_tolstring(obj, &len)) == NULL || !safe_text(s) ||
+	    len != strlen(s) || strlen(s) >= cap) {
 		fprintf(stderr, "Invalid or missing manifest field: %s\n", field);
 		return false;
 	}
@@ -234,18 +243,18 @@ static bool
 parse_manifest(const char *data, size_t len, Manifest *m)
 {
 	struct ucl_parser *parser;
-	const ucl_object_t *top, *obj, *runtime, *permissions, *array;
+	const ucl_object_t *top = NULL, *obj, *runtime, *permissions, *array;
 	int64_t version;
 	ucl_object_iter_t it = NULL;
 	const ucl_object_t *item;
 	bool network;
-	char path[PATH_MAX];
+	char path[PATH_MAX], format[16], device[64];
 
 	memset(m, 0, sizeof(*m));
 	parser = ucl_parser_new(UCL_PARSER_NO_FILEVARS | UCL_PARSER_NO_TIME |
-	    UCL_PARSER_NO_IMPLICIT_ARRAYS);
-	if (parser == NULL || !ucl_parser_add_chunk(parser,
-	    (const unsigned char *)data, len)) {
+	    UCL_PARSER_NO_IMPLICIT_ARRAYS | UCL_PARSER_DISABLE_MACRO);
+	if (parser == NULL || !ucl_parser_add_chunk_full(parser,
+	    (const unsigned char *)data, len, 0, UCL_DUPLICATE_ERROR, UCL_PARSE_UCL)) {
 		fprintf(stderr, "Invalid manifest JSON: %s\n",
 		    parser ? ucl_parser_get_error(parser) : "out of memory");
 		if (parser != NULL)
@@ -255,17 +264,18 @@ parse_manifest(const char *data, size_t len, Manifest *m)
 	top = ucl_parser_get_object(parser);
 	if (top == NULL || ucl_object_type(top) != UCL_OBJECT) {
 		fprintf(stderr, "Manifest root must be a JSON object\n");
+		ucl_object_unref((ucl_object_t *)top);
 		ucl_parser_free(parser);
 		return false;
 	}
 	obj = field(top, "format");
-	if (obj == NULL || ucl_object_type(obj) != UCL_STRING ||
-	    strcmp(ucl_object_tostring(obj), "fba") != 0) {
+	if (!copy_string(obj, format, sizeof(format), "format") || strcmp(format, "fba") != 0) {
 		fprintf(stderr, "Unsupported bundle format\n");
 		goto fail;
 	}
 	obj = field(top, "format_version");
-	if (obj == NULL || !ucl_object_toint_safe(obj, &version) || version != 1) {
+	if (obj == NULL || ucl_object_type(obj) != UCL_INT ||
+	    !ucl_object_toint_safe(obj, &version) || version != 1) {
 		fprintf(stderr, "Only FBA format_version 1 is supported\n");
 		goto fail;
 	}
@@ -328,15 +338,17 @@ parse_manifest(const char *data, size_t len, Manifest *m)
 		goto fail;
 	}
 	while ((item = ucl_object_iterate(array, &it, true)) != NULL) {
-		if (ucl_object_type(item) != UCL_STRING ||
-		    strcmp(ucl_object_tostring(item), "inherited-terminal") != 0) {
+		if (!copy_string(item, device, sizeof(device), "permissions.devices") ||
+		    strcmp(device, "inherited-terminal") != 0) {
 			fprintf(stderr, "Only the inherited terminal device is supported\n");
 			goto fail;
 		}
 	}
+	ucl_object_unref((ucl_object_t *)top);
 	ucl_parser_free(parser);
 	return true;
 fail:
+	ucl_object_unref((ucl_object_t *)top);
 	ucl_parser_free(parser);
 	return false;
 }
@@ -388,7 +400,7 @@ entry_find(EntryList *list, const char *path)
 }
 
 static bool
-validate_archive(const char *filename, Manifest *manifest, EntryList *list)
+validate_archive(int fd, Manifest *manifest, EntryList *list)
 {
 	struct archive *a = NULL;
 	struct archive_entry *entry;
@@ -396,18 +408,19 @@ validate_archive(const char *filename, Manifest *manifest, EntryList *list)
 	size_t manifest_len = 0;
 	uint64_t total = 0;
 	bool found_manifest = false, ok = false;
-	int r;
+	int r = ARCHIVE_FATAL;
 
 	a = archive_read_new();
 	if (a == NULL)
 		goto done;
-	archive_read_support_filter_all(a);
+	archive_read_support_filter_gzip(a);
+	archive_read_support_filter_none(a);
 	archive_read_support_format_tar(a);
-	if (archive_read_open_filename(a, filename, 10240) != ARCHIVE_OK) {
+	if (archive_read_open_fd(a, fd, 10240) != ARCHIVE_OK) {
 		fprintf(stderr, "Cannot open FBA archive: %s\n", archive_error_string(a));
 		goto done;
 	}
-	while ((r = archive_read_next_header(a, &entry)) == ARCHIVE_OK) {
+	while (!interrupted && (r = archive_read_next_header(a, &entry)) == ARCHIVE_OK) {
 		const char *raw = archive_entry_pathname(entry);
 		const char *target = archive_entry_symlink(entry);
 		char path[PATH_MAX];
@@ -415,6 +428,10 @@ validate_archive(const char *filename, Manifest *manifest, EntryList *list)
 		la_int64_t size = archive_entry_size(entry);
 		if (!normalize_relative(raw, path, sizeof(path))) {
 			fprintf(stderr, "Unsafe archive path rejected\n");
+			goto done;
+		}
+		if (strcmp(path, ".fba-state") == 0 || strncmp(path, ".fba-state/", 11) == 0) {
+			fprintf(stderr, "Archive uses the reserved app state mountpoint\n");
 			goto done;
 		}
 		if (type != AE_IFREG && type != AE_IFDIR && type != AE_IFLNK) {
@@ -471,6 +488,18 @@ validate_archive(const char *filename, Manifest *manifest, EntryList *list)
 			goto done;
 		}
 	}
+	for (size_t i = 0; i < list->count; i++) {
+		char parent[PATH_MAX], *slash;
+		strlcpy(parent, list->items[i].path, sizeof(parent));
+		while ((slash = strrchr(parent, '/')) != NULL) {
+			*slash = '\0';
+			Entry *ancestor = entry_find(list, parent);
+			if (ancestor != NULL && ancestor->type != AE_IFDIR) {
+				fprintf(stderr, "Non-directory archive ancestor: %s\n", parent);
+				goto done;
+			}
+		}
+	}
 	if (!parse_manifest(manifest_data, manifest_len, manifest))
 		goto done;
 	char command_rel[PATH_MAX], license_rel[PATH_MAX], packages_rel[PATH_MAX];
@@ -500,6 +529,58 @@ done:
 	return ok;
 }
 
+static int
+snapshot_bundle(const char *filename)
+{
+	char temp[] = "/tmp/fba-bundle.XXXXXX", buffer[65536];
+	struct stat st;
+	int source = -1, snapshot = -1;
+	uint64_t total = 0;
+	ssize_t n;
+
+	source = open(filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	if (source == -1 || fstat(source, &st) == -1 || !S_ISREG(st.st_mode) ||
+	    st.st_size <= 0 || (uint64_t)st.st_size > MAX_ARCHIVE_BYTES)
+		goto fail;
+	snapshot = mkstemp(temp);
+	if (snapshot == -1)
+		goto fail;
+	unlink(temp);
+	if (fcntl(snapshot, F_SETFD, FD_CLOEXEC) == -1)
+		goto fail;
+	while (!interrupted && (n = read(source, buffer, sizeof(buffer))) != 0) {
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			goto fail;
+		}
+		if ((uint64_t)n > MAX_ARCHIVE_BYTES - total)
+			goto fail;
+		total += (uint64_t)n;
+		for (ssize_t offset = 0; offset < n;) {
+			ssize_t written = write(snapshot, buffer + offset, (size_t)(n - offset));
+			if (written < 0 && errno == EINTR)
+				continue;
+			if (written <= 0)
+				goto fail;
+			offset += written;
+		}
+	}
+	if (interrupted)
+		goto fail;
+	close(source);
+	if (lseek(snapshot, 0, SEEK_SET) != -1)
+		return snapshot;
+	source = -1;
+fail:
+	fprintf(stderr, "Cannot snapshot regular FBA bundle (limit 1 GiB): %s\n", filename);
+	if (source != -1)
+		close(source);
+	if (snapshot != -1)
+		close(snapshot);
+	return -1;
+}
+
 static bool
 parse_manifest_file(const char *filename, Manifest *manifest)
 {
@@ -508,8 +589,9 @@ parse_manifest_file(const char *filename, Manifest *manifest)
 	char *data = NULL;
 	size_t offset = 0;
 	bool ok = false;
-	fd = open(filename, O_RDONLY | O_NOFOLLOW);
+	fd = open(filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
 	if (fd == -1 || fstat(fd, &st) == -1 || !S_ISREG(st.st_mode) ||
+	    st.st_uid != 0 || (st.st_mode & 022) != 0 ||
 	    st.st_size <= 0 || st.st_size > MAX_MANIFEST) {
 		fprintf(stderr, "Cannot read installed manifest: %s\n", filename);
 		goto done;
@@ -568,7 +650,8 @@ ensure_directory(const char *path, mode_t mode)
 {
 	struct stat st;
 	if (lstat(path, &st) == 0) {
-		if (!S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode) || st.st_uid != 0) {
+		if (!S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode) || st.st_uid != 0 ||
+		    (st.st_mode & 022) != 0) {
 			fprintf(stderr, "Unsafe runtime directory: %s\n", path);
 			return false;
 		}
@@ -582,11 +665,11 @@ ensure_directory(const char *path, mode_t mode)
 }
 
 static bool
-extract_archive(const char *filename, const char *root)
+extract_archive(int fd, const char *root)
 {
 	struct archive *a = NULL, *disk = NULL;
 	struct archive_entry *entry;
-	int cwd = -1, r;
+	int cwd = -1, r = ARCHIVE_FATAL;
 	bool ok = false;
 	char path[PATH_MAX], buffer[65536];
 	const int options = ARCHIVE_EXTRACT_OWNER | ARCHIVE_EXTRACT_PERM |
@@ -595,19 +678,20 @@ extract_archive(const char *filename, const char *root)
 	    ARCHIVE_EXTRACT_SAFE_WRITES;
 
 	cwd = open(".", O_RDONLY | O_DIRECTORY);
-	if (cwd == -1 || chdir(root) == -1)
+	if (cwd == -1 || lseek(fd, 0, SEEK_SET) == -1 || chdir(root) == -1)
 		goto done;
 	a = archive_read_new();
 	disk = archive_write_disk_new();
 	if (a == NULL || disk == NULL)
 		goto done;
-	archive_read_support_filter_all(a);
+	archive_read_support_filter_gzip(a);
+	archive_read_support_filter_none(a);
 	archive_read_support_format_tar(a);
 	archive_write_disk_set_options(disk, options);
 	archive_write_disk_set_standard_lookup(disk);
-	if (archive_read_open_filename(a, filename, 10240) != ARCHIVE_OK)
+	if (archive_read_open_fd(a, fd, 10240) != ARCHIVE_OK)
 		goto done;
-	while ((r = archive_read_next_header(a, &entry)) == ARCHIVE_OK) {
+	while (!interrupted && (r = archive_read_next_header(a, &entry)) == ARCHIVE_OK) {
 		const char *raw = archive_entry_pathname(entry);
 		mode_t type = archive_entry_filetype(entry);
 		if (!normalize_relative(raw, path, sizeof(path)))
@@ -623,7 +707,9 @@ extract_archive(const char *filename, const char *root)
 		archive_entry_set_pathname(entry, path);
 		archive_entry_set_uid(entry, 0);
 		archive_entry_set_gid(entry, 0);
-		archive_entry_set_perm(entry, archive_entry_perm(entry) & ~022);
+		archive_entry_set_uname(entry, NULL);
+		archive_entry_set_gname(entry, NULL);
+		archive_entry_set_perm(entry, archive_entry_perm(entry) & 0755);
 		r = archive_write_header(disk, entry);
 		if (r < ARCHIVE_WARN)
 			goto done;
@@ -668,6 +754,10 @@ open_regular_beneath(const char *root, const char *relative, bool executable)
 	dirfd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
 	if (dirfd == -1)
 		return -1;
+	if (fstat(dirfd, &st) == -1 || st.st_uid != 0 || (st.st_mode & 022) != 0) {
+		close(dirfd);
+		return -1;
+	}
 	part = strtok_r(copy, "/", &save);
 	while (part != NULL) {
 		char *next = strtok_r(NULL, "/", &save);
@@ -679,11 +769,15 @@ open_regular_beneath(const char *root, const char *relative, bool executable)
 		close(dirfd);
 		if (nextfd == -1)
 			return -1;
+		if (fstat(nextfd, &st) == -1 || st.st_uid != 0 || (st.st_mode & 022) != 0) {
+			close(nextfd);
+			return -1;
+		}
 		dirfd = nextfd;
 		part = next;
 	}
 	close(dirfd);
-	if (fd == -1 || fstat(fd, &st) == -1 || !S_ISREG(st.st_mode) ||
+	if (fd == -1 || fstat(fd, &st) == -1 || !S_ISREG(st.st_mode) || st.st_uid != 0 || (st.st_mode & 022) != 0 ||
 	    (executable && (st.st_mode & 0111) == 0)) {
 		if (fd != -1)
 			close(fd);
@@ -720,24 +814,288 @@ validate_extracted(const char *root, const Manifest *m)
 	return true;
 }
 
+static bool
+valid_publisher(const char *name)
+{
+	if (name == NULL || *name == '\0' || strlen(name) > 64)
+		return false;
+	for (const unsigned char *p = (const unsigned char *)name; *p; p++)
+		if (!isalnum(*p) && *p != '-' && *p != '_')
+			return false;
+	return true;
+}
+
+static bool
+verify_bundle(int bundlefd, const char *publisher, const char *signature)
+{
+	char keyname[80];
+	unsigned char sig[64];
+	int keyfd = -1, sigfd = -1;
+	FILE *keyfile = NULL;
+	EVP_PKEY *key = NULL;
+	EVP_MD_CTX *ctx = NULL;
+	struct stat st;
+	void *data = MAP_FAILED;
+	size_t length = 0;
+	bool ok = false;
+	if (!valid_publisher(publisher))
+		goto done;
+	snprintf(keyname, sizeof(keyname), "%s.pem", publisher);
+	char keypath[PATH_MAX];
+	snprintf(keypath, sizeof(keypath), "%s/%s", &FBA_KEYS[1], keyname);
+	keyfd = open_regular_beneath("/", keypath, false);
+	if (keyfd == -1 || fstat(keyfd, &st) == -1 || st.st_size > 16384)
+		goto done;
+	keyfile = fdopen(keyfd, "r");
+	if (keyfile == NULL)
+		goto done;
+	keyfd = -1;
+	key = PEM_read_PUBKEY(keyfile, NULL, NULL, NULL);
+	if (key == NULL || EVP_PKEY_id(key) != EVP_PKEY_ED25519)
+		goto done;
+	sigfd = open(signature, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	if (sigfd == -1 || fstat(sigfd, &st) == -1 || !S_ISREG(st.st_mode) ||
+	    st.st_size != (off_t)sizeof(sig) || read(sigfd, sig, sizeof(sig)) != (ssize_t)sizeof(sig) ||
+	    fstat(bundlefd, &st) == -1 || st.st_size <= 0)
+		goto done;
+	length = (size_t)st.st_size;
+	data = mmap(NULL, length, PROT_READ, MAP_PRIVATE, bundlefd, 0);
+	ctx = EVP_MD_CTX_new();
+	if (data == MAP_FAILED || ctx == NULL ||
+	    EVP_DigestVerifyInit(ctx, NULL, NULL, NULL, key) != 1)
+		goto done;
+	ok = EVP_DigestVerify(ctx, sig, sizeof(sig), data, length) == 1;
+done:
+	if (data != MAP_FAILED)
+		munmap(data, length);
+	EVP_MD_CTX_free(ctx);
+	EVP_PKEY_free(key);
+	if (keyfile != NULL)
+		fclose(keyfile);
+	if (keyfd != -1)
+		close(keyfd);
+	if (sigfd != -1)
+		close(sigfd);
+	if (!ok)
+		fprintf(stderr, "Bundle signature or trusted Ed25519 publisher key is invalid\n");
+	return ok;
+}
+
+static bool
+write_publisher(const char *appdir, const char *publisher)
+{
+	char path[PATH_MAX];
+	int fd;
+	bool ok;
+	if (publisher == NULL)
+		return true;
+	if (snprintf(path, sizeof(path), "%s/publisher", appdir) >= (int)sizeof(path))
+		return false;
+	fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+	if (fd == -1)
+		return false;
+	ok = write(fd, publisher, strlen(publisher)) == (ssize_t)strlen(publisher) && fsync(fd) == 0;
+	close(fd);
+	return ok;
+}
+
+static bool
+publisher_matches(const char *appdir, const char *publisher)
+{
+	char value[65] = {0}, path[PATH_MAX];
+	struct stat st;
+	if (snprintf(path, sizeof(path), "%s/publisher", appdir) >= (int)sizeof(path))
+		return false;
+	if (lstat(path, &st) == -1)
+		return errno == ENOENT && publisher == NULL;
+	int fd = open_regular_beneath(appdir, "publisher", false);
+	if (fd == -1)
+		return false;
+	bool ok = fstat(fd, &st) == 0 && st.st_size > 0 && st.st_size < (off_t)sizeof(value) &&
+	    read(fd, value, (size_t)st.st_size) == st.st_size && publisher != NULL &&
+	    valid_publisher(value) && strcmp(value, publisher) == 0;
+	close(fd);
+	return ok;
+}
+
+static bool
+valid_deployment(const char *name)
+{
+	if (strcmp(name, "root") == 0)
+		return true;
+	if (strlen(name) != 15 || strncmp(name, "revision-", 9) != 0)
+		return false;
+	for (const unsigned char *p = (const unsigned char *)name + 9; *p; p++)
+		if (!isalnum(*p))
+			return false;
+	return true;
+}
+
+static bool
+read_selection(const char *appdir, char current[32], char previous[32])
+{
+	char path[PATH_MAX], buffer[128], extra;
+	struct stat st;
+	int fd;
+	ssize_t n;
+	if (snprintf(path, sizeof(path), "%s/selection", appdir) >= (int)sizeof(path))
+		return false;
+	fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+	if (fd == -1 && errno == ENOENT) {
+		strlcpy(current, "root", 32);
+		previous[0] = '\0';
+		return true;
+	}
+	if (fd == -1)
+		return false;
+	if (fstat(fd, &st) == -1 || !S_ISREG(st.st_mode) || st.st_uid != 0 ||
+	    (st.st_mode & 022) != 0 || st.st_size <= 0 || st.st_size >= (off_t)sizeof(buffer)) {
+		close(fd);
+		return false;
+	}
+	n = read(fd, buffer, sizeof(buffer) - 1);
+	close(fd);
+	if (n != st.st_size)
+		return false;
+	buffer[n] = '\0';
+	if (strlen(buffer) != (size_t)n ||
+	    sscanf(buffer, "%31s %31s %c", current, previous, &extra) != 2 ||
+	    !valid_deployment(current) || !valid_deployment(previous) ||
+	    strcmp(current, previous) == 0)
+		return false;
+	return true;
+}
+
+static bool
+write_selection(const char *appdir, const char *current, const char *previous)
+{
+	char temp[PATH_MAX], path[PATH_MAX], buffer[80];
+	int fd, length;
+	bool ok;
+	if (!valid_deployment(current) || !valid_deployment(previous) ||
+	    snprintf(temp, sizeof(temp), "%s/.selection-XXXXXX", appdir) >= (int)sizeof(temp) ||
+	    snprintf(path, sizeof(path), "%s/selection", appdir) >= (int)sizeof(path))
+		return false;
+	fd = mkstemp(temp);
+	if (fd == -1)
+		return false;
+	length = snprintf(buffer, sizeof(buffer), "%s\n%s\n", current, previous);
+	ok = fchmod(fd, 0644) == 0 && write(fd, buffer, (size_t)length) == length &&
+	    fsync(fd) == 0 && rename(temp, path) == 0;
+	close(fd);
+	if (!ok)
+		unlink(temp);
+	return ok;
+}
+
+static bool
+installed_root(const char *appdir, char root[PATH_MAX], Manifest *m)
+{
+	char current[32], previous[32], path[PATH_MAX];
+	struct stat st;
+	if (lstat(appdir, &st) == -1 || !S_ISDIR(st.st_mode) || st.st_uid != 0 ||
+	    (st.st_mode & 022) != 0 || !read_selection(appdir, current, previous) ||
+	    snprintf(root, PATH_MAX, "%s/%s", appdir, current) >= PATH_MAX ||
+	    lstat(root, &st) == -1 || !S_ISDIR(st.st_mode) || st.st_uid != 0 ||
+	    (st.st_mode & 022) != 0 ||
+	    snprintf(path, sizeof(path), "%s/manifest.json", root) >= (int)sizeof(path) ||
+	    !parse_manifest_file(path, m) || !validate_extracted(root, m))
+		return false;
+	return true;
+}
+
+static bool
+app_idle(const char *appdir, const char *id)
+{
+	struct statfs *mounts;
+	char jailname[128];
+	int count = getmntinfo(&mounts, MNT_NOWAIT);
+	if (count <= 0)
+		return false;
+	for (int i = 0; i < count; i++) {
+		const char *on = mounts[i].f_mntonname;
+		size_t length = strlen(appdir);
+		if (strncmp(on, appdir, length) == 0 && (on[length] == '/' || on[length] == '\0')) {
+			fprintf(stderr, "App has a live mount; administrator cleanup required: %s\n", on);
+			return false;
+		}
+	}
+	snprintf(jailname, sizeof(jailname), "fba_%s", id + strlen("org.r-freebsd."));
+	for (char *p = jailname; *p; p++)
+		if (*p == '.' || *p == '-')
+			*p = '_';
+	if (jail_getid(jailname) != -1 || errno != ENOENT) {
+		fprintf(stderr, "App jail is active or jail state cannot be checked\n");
+		return false;
+	}
+	return true;
+}
+
+static bool
+prepare_state(const char *id, const struct passwd *pw, const char *root,
+    char source[PATH_MAX], char target[PATH_MAX])
+{
+	char parent[PATH_MAX];
+	struct stat st;
+	if (!ensure_directory("/var/db/fba/data", 0755) ||
+	    snprintf(parent, sizeof(parent), "/var/db/fba/data/%u", (unsigned)pw->pw_uid) >=
+	    (int)sizeof(parent) || !ensure_directory(parent, 0755) ||
+	    snprintf(source, PATH_MAX, "%s/%s", parent, id) >= PATH_MAX ||
+	    snprintf(target, PATH_MAX, "%s/.fba-state", root) >= PATH_MAX)
+		return false;
+	if (lstat(source, &st) == -1) {
+		if (errno != ENOENT || mkdir(source, 0700) == -1 ||
+		    chown(source, pw->pw_uid, pw->pw_gid) == -1)
+			return false;
+	}
+	if (lstat(source, &st) == -1 || !S_ISDIR(st.st_mode) ||
+	    st.st_uid != pw->pw_uid || (st.st_mode & 077) != 0 ||
+	    !ensure_directory(target, 0755)) {
+		fprintf(stderr, "App data or state mountpoint has unsafe ownership or permissions\n");
+		return false;
+	}
+	return true;
+}
+
+static int
+lock_database(void)
+{
+	struct stat st;
+	int fd;
+	if (!ensure_directory("/var/db/fba", 0755) || !ensure_directory(FBA_DB, 0755))
+		return -1;
+	fd = open("/var/db/fba/.lock", O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd == -1)
+		return -1;
+	if (fstat(fd, &st) == -1 || !S_ISREG(st.st_mode) || st.st_uid != 0 ||
+	    (st.st_mode & 077) != 0 || flock(fd, LOCK_EX | LOCK_NB) == -1) {
+		fprintf(stderr, "FBA database is unsafe or another operation is active\n");
+		close(fd);
+		return -1;
+	}
+	/* shortcut: serialize launches and changes, use per-app locks for concurrent apps. */
+	return fd;
+}
+
 static int remove_entry(const char *, const struct stat *, int, struct FTW *);
 
 static int
-install_bundle(const char *filename)
+install_bundle(const char *filename, const char *publisher, const char *signature)
 {
 	Manifest m;
 	EntryList list = {0};
 	char staging[PATH_MAX], root[PATH_MAX], final[PATH_MAX];
-	char real_bundle[PATH_MAX];
 	struct stat st;
-	int rc = EX_SOFTWARE;
+	int rc = EX_SOFTWARE, bundlefd = -1, lockfd = -1;
 
 	if (geteuid() != 0) {
 		fprintf(stderr, "Install requires root; use the system authorization tool\n");
 		return EX_NOPERM;
 	}
-	if (realpath(filename, real_bundle) == NULL ||
-	    !validate_archive(real_bundle, &m, &list) || !runtime_matches(&m))
+	if ((lockfd = lock_database()) == -1 ||
+	    (bundlefd = snapshot_bundle(filename)) == -1 ||
+	    (publisher != NULL && !verify_bundle(bundlefd, publisher, signature)) ||
+	    !validate_archive(bundlefd, &m, &list) || !runtime_matches(&m))
 		goto done;
 	if (!ensure_directory("/var/db/fba", 0755) ||
 	    !ensure_directory(FBA_DB, 0755))
@@ -754,21 +1112,103 @@ install_bundle(const char *filename)
 		goto done;
 	}
 	if (snprintf(root, sizeof(root), "%s/root", staging) >= (int)sizeof(root) ||
-	    mkdir(root, 0755) == -1 || !extract_archive(real_bundle, root) ||
-	    !validate_extracted(root, &m)) {
-		nftw(staging, remove_entry, 32, FTW_DEPTH | FTW_PHYS);
+	    mkdir(root, 0755) == -1 || !extract_archive(bundlefd, root) ||
+	    !validate_extracted(root, &m) || !write_publisher(staging, publisher)) {
+		nftw(staging, remove_entry, 32, FTW_DEPTH | FTW_PHYS | FTW_MOUNT);
 		goto done;
 	}
-	if (rename(staging, final) == -1) {
+	if (interrupted || chmod(staging, 0755) == -1 || rename(staging, final) == -1) {
 		perror("install app");
-		nftw(staging, remove_entry, 32, FTW_DEPTH | FTW_PHYS);
+		nftw(staging, remove_entry, 32, FTW_DEPTH | FTW_PHYS | FTW_MOUNT);
 		goto done;
 	}
 	printf("Installed %s %s\n", m.name, m.version);
 	rc = 0;
 done:
+	if (bundlefd != -1)
+		close(bundlefd);
+	if (lockfd != -1)
+		close(lockfd);
 	entry_list_free(&list);
 	return rc;
+}
+
+static int
+update_bundle(const char *filename, const char *publisher, const char *signature)
+{
+	Manifest m, installed;
+	EntryList list = {0};
+	char appdir[PATH_MAX], root[PATH_MAX], staging[PATH_MAX] = "";
+	char current[32], previous[32];
+	int fd = -1, lockfd = -1, rc = EX_SOFTWARE;
+	bool published = false;
+	if (geteuid() != 0)
+		return EX_NOPERM;
+	if ((lockfd = lock_database()) == -1 || (fd = snapshot_bundle(filename)) == -1 ||
+	    (publisher != NULL && !verify_bundle(fd, publisher, signature)) ||
+	    !validate_archive(fd, &m, &list) || !runtime_matches(&m))
+		goto done;
+	if (snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, m.id) >= (int)sizeof(appdir) ||
+	    !installed_root(appdir, root, &installed) || strcmp(installed.id, m.id) != 0 ||
+	    !read_selection(appdir, current, previous) || !app_idle(appdir, m.id) || !publisher_matches(appdir, publisher)) {
+		fprintf(stderr, "Update requires the same installed app ID and publisher\n");
+		rc = EX_NOINPUT;
+		goto done;
+	}
+	if (strcmp(installed.version, m.version) == 0) {
+		fprintf(stderr, "This version is already active\n");
+		rc = EX_UNAVAILABLE;
+		goto done;
+	}
+	if (snprintf(staging, sizeof(staging), "%s/revision-XXXXXX", appdir) >=
+	    (int)sizeof(staging) || mkdtemp(staging) == NULL) {
+		staging[0] = '\0';
+		goto done;
+	}
+	if (!extract_archive(fd, staging) || !validate_extracted(staging, &m) ||
+	    chmod(staging, 0755) == -1 || interrupted ||
+	    !write_selection(appdir, strrchr(staging, '/') + 1, current))
+		goto done;
+	published = true;
+	printf("Updated %s %s -> %s\n", m.id, installed.version, m.version);
+	rc = 0;
+done:
+	if (!published && staging[0] != '\0' &&
+	    nftw(staging, remove_entry, 32, FTW_DEPTH | FTW_PHYS | FTW_MOUNT) == -1)
+		fprintf(stderr, "Could not remove update staging directory: %s\n", staging);
+	if (fd != -1)
+		close(fd);
+	if (lockfd != -1)
+		close(lockfd);
+	entry_list_free(&list);
+	return rc;
+}
+
+static int
+rollback_app(const char *id)
+{
+	char appdir[PATH_MAX], root[PATH_MAX], current[32], previous[32];
+	Manifest m;
+	if (geteuid() != 0)
+		return EX_NOPERM;
+	if (lock_database() == -1)
+		return EX_TEMPFAIL;
+	if (!valid_id(id) ||
+	    snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, id) >= (int)sizeof(appdir) ||
+	    !installed_root(appdir, root, &m) || strcmp(m.id, id) != 0 ||
+	    !app_idle(appdir, id) || !read_selection(appdir, current, previous) || previous[0] == '\0' ||
+	    snprintf(root, sizeof(root), "%s/%s", appdir, previous) >= (int)sizeof(root)) {
+		fprintf(stderr, "No valid previous deployment is available\n");
+		return EX_NOINPUT;
+	}
+	char manifest_path[PATH_MAX];
+	if (snprintf(manifest_path, sizeof(manifest_path), "%s/manifest.json", root) >=
+	    (int)sizeof(manifest_path) || !parse_manifest_file(manifest_path, &m) ||
+	    strcmp(m.id, id) != 0 || !runtime_matches(&m) || !validate_extracted(root, &m) ||
+	    !write_selection(appdir, previous, current))
+		return EX_DATAERR;
+	printf("Rolled back %s to %s\n", id, m.version);
+	return 0;
 }
 
 static int
@@ -789,21 +1229,22 @@ uninstall_app(const char *id)
 		fprintf(stderr, "Uninstall requires root; use the system authorization tool\n");
 		return EX_NOPERM;
 	}
+	if (lock_database() == -1)
+		return EX_TEMPFAIL;
 	if (!valid_id(id) || snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, id) >=
 	    (int)sizeof(appdir) || lstat(appdir, &st) == -1 || !S_ISDIR(st.st_mode) ||
 	    S_ISLNK(st.st_mode) || st.st_uid != 0) {
 		fprintf(stderr, "App is not installed or its path is unsafe\n");
 		return EX_NOINPUT;
 	}
-	char manifest_path[PATH_MAX];
+	char root[PATH_MAX];
 	Manifest m;
-	if (snprintf(manifest_path, sizeof(manifest_path), "%s/root/manifest.json", appdir) >=
-	    (int)sizeof(manifest_path) || !parse_manifest_file(manifest_path, &m) ||
+	if (!installed_root(appdir, root, &m) || !app_idle(appdir, id) ||
 	    strcmp(m.id, id) != 0) {
 		fprintf(stderr, "Installed app metadata is invalid; refusing removal\n");
 		return EX_DATAERR;
 	}
-	if (nftw(appdir, remove_entry, 32, FTW_DEPTH | FTW_PHYS) == -1) {
+	if (nftw(appdir, remove_entry, 32, FTW_DEPTH | FTW_PHYS | FTW_MOUNT) == -1) {
 		perror("remove installed app");
 		return EX_IOERR;
 	}
@@ -823,15 +1264,12 @@ list_apps(void)
 		return EX_IOERR;
 	}
 	while ((de = readdir(dir)) != NULL) {
-		char path[PATH_MAX];
+		char path[PATH_MAX], root[PATH_MAX];
 		Manifest m;
-		struct stat st;
 		if (de->d_name[0] == '.' || !valid_id(de->d_name))
 			continue;
-		if (snprintf(path, sizeof(path), "%s/%s/root/manifest.json", FBA_DB,
-		    de->d_name) >= (int)sizeof(path) || lstat(path, &st) == -1 ||
-		    !S_ISREG(st.st_mode) || st.st_uid != 0 ||
-		    !parse_manifest_file(path, &m) || strcmp(m.id, de->d_name) != 0)
+		if (snprintf(path, sizeof(path), "%s/%s", FBA_DB,
+		    de->d_name) >= (int)sizeof(path) || !installed_root(path, root, &m) || strcmp(m.id, de->d_name) != 0)
 			continue;
 		printf("%-42s %-18s %s\n", m.id, m.version, m.name);
 	}
@@ -839,169 +1277,21 @@ list_apps(void)
 	return 0;
 }
 
-static bool
-copy_file_atomic(const char *source, const char *destination)
-{
-	char temp[PATH_MAX] = "";
-	int src = -1, dst = -1;
-	char buffer[16384];
-	bool ok = false;
-	struct stat dst_st;
-	if (lstat(destination, &dst_st) == 0 &&
-	    (!S_ISREG(dst_st.st_mode) || S_ISLNK(dst_st.st_mode)))
-		return false;
-	src = open(source, O_RDONLY);
-	if (src == -1)
-		goto done;
-	struct stat st;
-	if (fstat(src, &st) == -1 || !S_ISREG(st.st_mode))
-		goto done;
-	if (snprintf(temp, sizeof(temp), "%s.fba-XXXXXX", destination) >= (int)sizeof(temp))
-		goto done;
-	dst = mkstemp(temp);
-	if (dst == -1)
-		goto done;
-	if (fchmod(dst, 0444) == -1)
-		goto done;
-	ssize_t n;
-	while ((n = read(src, buffer, sizeof(buffer))) > 0) {
-		ssize_t off = 0;
-		while (off < n) {
-			ssize_t w = write(dst, buffer + off, (size_t)(n - off));
-			if (w <= 0)
-				goto done;
-			off += w;
-		}
-	}
-	if (n < 0 || fsync(dst) == -1 || rename(temp, destination) == -1)
-		goto done;
-	ok = true;
-done:
-	if (src != -1)
-		close(src);
-	if (dst != -1)
-		close(dst);
-	if (!ok && temp[0] != '\0')
-		unlink(temp);
-	return ok;
-}
-
-static bool
-read_default_network(char *interface, size_t ifcap, char *gateway,
-    size_t gwcap, char *dns, size_t dnscap)
-{
-	char output[4096];
-	char *save, *line;
-	bool have_if = false, have_gw = false, have_dns = false;
-	char *argv[] = { "/sbin/route", "-n", "get", "default", NULL };
-	int status;
-	if (!capture_command(argv[0], argv, output, sizeof(output), &status) || status != 0)
-		return false;
-	save = NULL;
-	line = strtok_r(output, "\n", &save);
-	while (line != NULL) {
-		char value[256];
-		if (sscanf(line, " gateway: %255s", value) == 1) {
-			strlcpy(gateway, value, gwcap);
-			have_gw = true;
-		}
-		if (sscanf(line, " interface: %255s", value) == 1) {
-			strlcpy(interface, value, ifcap);
-			have_if = true;
-		}
-		line = strtok_r(NULL, "\n", &save);
-	}
-	FILE *f = fopen("/etc/resolv.conf", "r");
-	if (f == NULL)
-		return false;
-	while (fgets(output, sizeof(output), f) != NULL) {
-		char value[256];
-		if (sscanf(output, " nameserver %255s", value) == 1) {
-			struct in_addr addr;
-			if (inet_pton(AF_INET, value, &addr) == 1) {
-				strlcpy(dns, value, dnscap);
-				have_dns = true;
-				break;
-			}
-		}
-	}
-	fclose(f);
-	struct in_addr parsed_gateway, parsed_dns;
-	return have_if && have_gw && have_dns && valid_interface(interface) &&
-	    inet_pton(AF_INET, gateway, &parsed_gateway) == 1 &&
-	    inet_pton(AF_INET, dns, &parsed_dns) == 1;
-}
-
-static bool
-valid_interface(const char *s)
-{
-	if (*s == '\0' || strlen(s) >= 32)
-		return false;
-	for (; *s; s++)
-		if (!( (*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
-		    (*s >= '0' && *s <= '9') || *s == '_' || *s == '-' || *s == '.'))
-			return false;
-	return true;
-}
-
-static bool
-capture_command(const char *path, char *const argv[], char *out, size_t cap, int *status)
-{
-	int pipefd[2];
-	pid_t pid;
-	size_t used = 0;
-	if (pipe(pipefd) == -1)
-		return false;
-	pid = fork();
-	if (pid == -1) {
-		close(pipefd[0]); close(pipefd[1]);
-		return false;
-	}
-	if (pid == 0) {
-		dup2(pipefd[1], STDOUT_FILENO);
-		close(pipefd[0]); close(pipefd[1]);
-		execv(path, argv);
-		_exit(127);
-	}
-	close(pipefd[1]);
-	while (used + 1 < cap) {
-		ssize_t n = read(pipefd[0], out + used, cap - used - 1);
-		if (n <= 0)
-			break;
-		used += (size_t)n;
-	}
-	close(pipefd[0]);
-	out[used] = '\0';
-	int wstatus;
-	while (waitpid(pid, &wstatus, 0) == -1) {
-		if (errno != EINTR)
-			return false;
-	}
-	*status = WIFEXITED(wstatus) ? WEXITSTATUS(wstatus) : 128 + WTERMSIG(wstatus);
-	return true;
-}
-
 static int
-run_command(const char *path, char *const argv[], char *const envp[])
+wait_child(pid_t pid)
 {
-	pid_t pid = fork();
 	int wstatus;
-	if (pid == -1) {
-		perror(path);
-		return -1;
-	}
-	if (pid == 0) {
-		if (envp != NULL)
-			execve(path, argv, envp);
-		else
-			execv(path, argv);
-		perror(path);
-		_exit(127);
-	}
-	do {
-		if (waitpid(pid, &wstatus, 0) != -1)
+	for (;;) {
+		if (interrupted)
+			kill(pid, SIGKILL);
+		pid_t result = waitpid(pid, &wstatus, WNOHANG);
+		if (result == pid)
 			break;
-	} while (errno == EINTR);
+		if (result == -1 && errno != EINTR)
+			return -1;
+		struct timespec pause = { .tv_nsec = 50000000 };
+		nanosleep(&pause, NULL);
+	}
 	if (WIFEXITED(wstatus))
 		return WEXITSTATUS(wstatus);
 	if (WIFSIGNALED(wstatus))
@@ -1009,179 +1299,71 @@ run_command(const char *path, char *const argv[], char *const envp[])
 	return -1;
 }
 
-static bool
-pf_status(bool *enabled)
+static int
+run_command(const char *path, char *const argv[], char *const envp[])
 {
-	char output[4096];
-	char *argv[] = { "/sbin/pfctl", "-si", NULL };
-	int status;
-	if (access("/dev/pf", F_OK) == -1)
-		return false;
-	if (!capture_command(argv[0], argv, output, sizeof(output), &status) || status != 0)
-		return false;
-	*enabled = strstr(output, "Status: Enabled") != NULL;
-	return strstr(output, "Status:") != NULL;
+	pid_t pid = fork();
+	if (pid == -1) {
+		perror(path);
+		return -1;
+	}
+	if (pid == 0) {
+		closefrom(3);
+		char *clean_env[] = { "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", NULL };
+		execve(path, argv, envp != NULL ? envp : clean_env);
+		perror(path);
+		_exit(127);
+	}
+	return wait_child(pid);
 }
 
-static bool
-pf_rules_empty(void)
+static int
+run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gid,
+    char *const envp[])
 {
-	char output[8192];
-	char *argv[] = { "/sbin/pfctl", "-sr", NULL };
-	int status;
-	if (!capture_command(argv[0], argv, output, sizeof(output), &status) || status != 0)
-		return false;
-	for (char *p = output; *p; p++)
-		if (!isspace((unsigned char)*p))
-			return false;
-	return true;
-}
-
-static bool
-set_forwarding(int value, int *old_value)
-{
-	size_t len = sizeof(*old_value);
-	int new_value = value;
-	if (sysctlbyname("net.inet.ip.forwarding", old_value, &len, NULL, 0) == -1)
-		return false;
-	return sysctlbyname("net.inet.ip.forwarding", NULL, NULL, &new_value,
-	    sizeof(new_value)) == 0;
-}
-
-static bool
-create_pf_file(char *path, size_t cap, const char *ext_if, const char *jail_if,
-	const char *dns)
-{
-	int fd;
-	FILE *f;
-	if (snprintf(path, cap, "/var/run/fba-pf.XXXXXX") >= (int)cap)
-		return false;
-	fd = mkstemp(path);
-	if (fd == -1)
-		return false;
-	if (fchmod(fd, 0600) == -1 || (f = fdopen(fd, "w")) == NULL) {
-		close(fd);
-		unlink(path);
-		return false;
+	pid_t pid = fork();
+	if (pid == -1)
+		return -1;
+	if (pid == 0) {
+		closefrom(3);
+		if (initgroups(username, gid) == -1 || jail_attach(jid) == -1 ||
+		    setgid(gid) == -1 || setuid(uid) == -1 || getuid() == 0 || geteuid() == 0 ||
+		    chdir("/.fba-state") == -1) {
+			perror("enter app sandbox and drop credentials");
+			_exit(EX_NOPERM);
+		}
+		char *argv[] = { (char *)m->command, NULL };
+		execve(m->command, argv, envp);
+		perror(m->command);
+		_exit(EX_UNAVAILABLE);
 	}
-	fprintf(f,
-	    "ext_if = \"%s\"\n"
-	    "jail_if = \"%s\"\n"
-	    "jail_ip = \"10.253.0.2\"\n"
-	    "dns_server = \"%s\"\n"
-	    "table <nonpublic> const { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, "
-	    "127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, "
-	    "192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, "
-	    "203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4 }\n"
-	    "set block-policy drop\n"
-	    "set skip on lo0\n"
-	    "nat on $ext_if from $jail_ip to any -> ($ext_if)\n"
-	    "pass in quick on $jail_if inet proto udp from $jail_ip to $dns_server port 53 keep state\n"
-	    "pass in quick on $jail_if inet proto tcp from $jail_ip to $dns_server port 53 keep state\n"
-	    "pass in quick on $jail_if inet proto tcp from $jail_ip to !<nonpublic> port 443 keep state\n"
-	    "block in quick on $jail_if inet from $jail_ip to any\n"
-	    "block out quick on $jail_if inet from any to $jail_ip\n"
-	    "block in quick on $jail_if inet6 all\n"
-	    "block out quick on $jail_if inet6 all\n",
-	    ext_if, jail_if, dns);
-	if (fclose(f) == -1) {
-		unlink(path);
-		return false;
-	}
-	return true;
-}
-
-static bool
-safe_mkdirs(const char *path)
-{
-	char copy[PATH_MAX];
-	char *p;
-	strlcpy(copy, path, sizeof(copy));
-	for (p = copy + 1; *p; p++) {
-		if (*p != '/')
-			continue;
-		*p = '\0';
-		if (mkdir(copy, 0755) == -1 && errno != EEXIST)
-			return false;
-		struct stat st;
-		if (lstat(copy, &st) == -1 || !S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode) ||
-		    st.st_uid != 0 || (st.st_mode & 022) != 0)
-			return false;
-		*p = '/';
-	}
-	if (mkdir(copy, 0755) == -1 && errno != EEXIST)
-		return false;
-	struct stat st;
-	return lstat(copy, &st) == 0 && S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode) &&
-	    st.st_uid == 0 && (st.st_mode & 022) == 0;
-}
-
-static bool
-prepare_host_config(const char *root)
-{
-	char path[PATH_MAX], tmpdir[PATH_MAX];
-	static const char *const files[] = { "hosts", "resolv.conf" };
-	if (snprintf(path, sizeof(path), "%s/etc", root) >= (int)sizeof(path) ||
-	    !safe_mkdirs(path))
-		return false;
-	struct stat etc_st;
-	if (lstat(path, &etc_st) == -1 || etc_st.st_uid != 0 || (etc_st.st_mode & 022) != 0)
-		return false;
-	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
-		char dest[PATH_MAX];
-		if (snprintf(dest, sizeof(dest), "%s/etc/%s", root, files[i]) >= (int)sizeof(dest) ||
-		    strlen(dest) + sizeof(".fba-XXXXXX") >= PATH_MAX)
-			return false;
-		struct stat st;
-		if (lstat(dest, &st) == 0 && (!S_ISREG(st.st_mode) || S_ISLNK(st.st_mode)))
-			return false;
-		if (!copy_file_atomic(strcmp(files[i], "hosts") == 0 ?
-		    "/etc/hosts" : "/etc/resolv.conf", dest))
-			return false;
-	}
-	if (snprintf(tmpdir, sizeof(tmpdir), "%s/.fba-host-sbin", root) >= (int)sizeof(tmpdir))
-		return false;
-	struct stat st;
-	if (lstat(tmpdir, &st) == 0) {
-		if (!S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode))
-			return false;
-	} else if (errno != ENOENT || mkdir(tmpdir, 0555) == -1) {
-		return false;
-	}
-	return true;
+	return wait_child(pid);
 }
 
 static int
 run_app(const char *id, const char *username)
 {
-	char appdir[PATH_MAX], root[PATH_MAX], manifest_path[PATH_MAX];
-	char jailname[128], ext_if[32] = "", host_if[32] = "", guest_if[32] = "";
-	char dns[64] = "", pf_file[PATH_MAX] = "";
-	char mountpoint[PATH_MAX];
+	char appdir[PATH_MAX], root[PATH_MAX];
+	char jailname[128];
 	Manifest m;
-	struct stat st;
 	struct passwd *pw;
-	bool network_pf = false, forwarding_changed = false, pf_rules_loaded = false;
-	bool jail_created = false, mounted = false;
-	int old_forwarding = -1, exit_code = EX_SOFTWARE;
-	int lockfd = -1;
-	char output[1024];
-	int status;
+	bool mounted = false;
+	char state_source[PATH_MAX], state_target[PATH_MAX];
+	int exit_code = EX_SOFTWARE, jid = -1;
 
 	if (geteuid() != 0) {
 		fprintf(stderr, "Run requires root; use the system authorization tool\n");
 		return EX_NOPERM;
 	}
+	if (lock_database() == -1)
+		return EX_TEMPFAIL;
 	if (!valid_id(id) || (pw = getpwnam(username)) == NULL || pw->pw_uid == 0) {
 		fprintf(stderr, "Choose an existing unprivileged user account\n");
 		return EX_USAGE;
 	}
 	if (snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, id) >= (int)sizeof(appdir) ||
-	    snprintf(root, sizeof(root), "%s/root", appdir) >= (int)sizeof(root) ||
-	    snprintf(manifest_path, sizeof(manifest_path), "%s/manifest.json", root) >=
-	    (int)sizeof(manifest_path) || lstat(root, &st) == -1 || !S_ISDIR(st.st_mode) ||
-	    S_ISLNK(st.st_mode) || st.st_uid != 0 || !parse_manifest_file(manifest_path, &m) ||
-	    strcmp(id, m.id) != 0 || !runtime_matches(&m) ||
+	    !installed_root(appdir, root, &m) ||
+	    strcmp(id, m.id) != 0 || !app_idle(appdir, id) || !runtime_matches(&m) ||
 	    !validate_extracted(root, &m)) {
 		fprintf(stderr, "App is not installed or its image is invalid\n");
 		return EX_NOINPUT;
@@ -1192,123 +1374,26 @@ run_app(const char *id, const char *username)
 	for (char *p = jailname; *p; p++)
 		if (*p == '.' || *p == '-')
 			*p = '_';
-	char *jls_argv[] = { "/usr/sbin/jls", "-j", jailname, NULL };
-		if (!capture_command(jls_argv[0], jls_argv, output, sizeof(output), &status)) {
-			fprintf(stderr, "Could not check existing jail state\n");
-			return EX_UNAVAILABLE;
-		}
-		if (status == 0) {
-		fprintf(stderr, "A jail with this app's name is already active\n");
+	if (m.network) {
+		fprintf(stderr, "Network permission requires a scoped network backend; launch refused\n");
 		return EX_UNAVAILABLE;
 	}
-	if (m.network) {
-		bool enabled;
-		char rules[8192];
-		char *rules_argv[] = { "/sbin/pfctl", "-sr", NULL };
-		if (!pf_status(&enabled) || enabled || !pf_rules_empty()) {
-			fprintf(stderr, "Network FBA launch requires PF to be disabled and unused\n");
-			return EX_UNAVAILABLE;
-		}
-		if (!read_default_network(ext_if, sizeof(ext_if), (char[64]){0}, 64,
-		    dns, sizeof(dns))) {
-			fprintf(stderr, "Could not determine the host IPv4 route and DNS resolver\n");
-			return EX_UNAVAILABLE;
-		}
-		if (!valid_interface(ext_if)) {
-			fprintf(stderr, "Could not determine the host IPv4 interface\n");
-			return EX_UNAVAILABLE;
-		}
-		if (!capture_command(rules_argv[0], rules_argv, rules, sizeof(rules), &status) ||
-		    status != 0 || rules[0] != '\0') {
-			fprintf(stderr, "Refusing to replace an existing PF ruleset\n");
-			return EX_UNAVAILABLE;
-		}
-		lockfd = open("/var/run/fba-network.lock", O_CREAT | O_RDWR, 0600);
-		if (lockfd == -1 || flock(lockfd, LOCK_EX | LOCK_NB) == -1) {
-			fprintf(stderr, "Another network-enabled FBA is running\n");
-			goto cleanup;
-		}
-		char *ifconfig_create[] = { "/sbin/ifconfig", "epair", "create", NULL };
-		if (!capture_command(ifconfig_create[0], ifconfig_create, output, sizeof(output), &status) ||
-		    status != 0 || sscanf(output, "%31s", host_if) != 1 ||
-		    strncmp(host_if, "epair", 5) != 0 || host_if[strlen(host_if) - 1] != 'a') {
-			fprintf(stderr, "Could not create an isolated network interface pair\n");
-			goto cleanup;
-		}
-		strlcpy(guest_if, host_if, sizeof(guest_if));
-		guest_if[strlen(guest_if) - 1] = 'b';
-		char *ifconfig_addr[] = { "/sbin/ifconfig", host_if, "inet", "10.253.0.1/30", "up", NULL };
-		if (run_command(ifconfig_addr[0], ifconfig_addr, NULL) != 0 ||
-		    !create_pf_file(pf_file, sizeof(pf_file), ext_if, host_if, dns))
-			goto cleanup;
-		if (access("/dev/pf", F_OK) == -1) {
-			char *load[] = { "/sbin/kldload", "pf", NULL };
-			if (run_command(load[0], load, NULL) != 0)
-				goto cleanup;
-		}
-		char *check_pf[] = { "/sbin/pfctl", "-n", "-f", pf_file, NULL };
-		char *load_pf[] = { "/sbin/pfctl", "-f", pf_file, NULL };
-		char *enable_pf[] = { "/sbin/pfctl", "-e", NULL };
-		if (run_command(check_pf[0], check_pf, NULL) != 0)
-			goto cleanup;
-		if (!set_forwarding(1, &old_forwarding))
-			goto cleanup;
-		forwarding_changed = true;
-		if (run_command(load_pf[0], load_pf, NULL) != 0)
-			goto cleanup;
-		pf_rules_loaded = true;
-		if (run_command(enable_pf[0], enable_pf, NULL) != 0)
-			goto cleanup;
-		network_pf = true;
-		if (!prepare_host_config(root))
-			goto cleanup;
-		if (snprintf(mountpoint, sizeof(mountpoint), "%s/.fba-host-sbin", root) >=
-		    (int)sizeof(mountpoint))
-			goto cleanup;
-		char *mount_argv[] = { "/sbin/mount", "-t", "nullfs", "-o", "ro",
-		    "/sbin", mountpoint, NULL };
-		if (run_command(mount_argv[0], mount_argv, NULL) != 0)
-			goto cleanup;
-		mounted = true;
-	} else {
-		if (!ensure_directory("/var/db/fba", 0755) || !ensure_directory(FBA_DB, 0755))
-			goto cleanup;
-	}
-	char name_arg[160], path_arg[PATH_MAX], host_arg[160], vnet_arg[64];
-	snprintf(name_arg, sizeof(name_arg), "name=%s", jailname);
-	snprintf(path_arg, sizeof(path_arg), "path=%s", root);
-	snprintf(host_arg, sizeof(host_arg), "host.hostname=%s", jailname);
-	if (m.network) {
-		snprintf(vnet_arg, sizeof(vnet_arg), "vnet.interface=%s", guest_if);
-		char *jail_argv[] = { "/usr/sbin/jail", "-c", name_arg, path_arg,
-		    host_arg, "persist", "vnet", vnet_arg, "enforce_statfs=2", NULL };
-		if (run_command(jail_argv[0], jail_argv, NULL) != 0)
-			goto cleanup;
-	} else {
-		char *jail_argv[] = { "/usr/sbin/jail", "-c", name_arg, path_arg,
-		    host_arg, "persist", "vnet", "enforce_statfs=2", NULL };
-		if (run_command(jail_argv[0], jail_argv, NULL) != 0)
-			goto cleanup;
-	}
-	jail_created = true;
-	if (m.network) {
-		char ifconfig_path[] = "/.fba-host-sbin/ifconfig";
-		char route_path[] = "/.fba-host-sbin/route";
-		char *lo_argv[] = { "/usr/sbin/jexec", jailname, ifconfig_path, "lo0", "up", NULL };
-		char *if_argv[] = { "/usr/sbin/jexec", jailname, ifconfig_path, guest_if,
-		    "inet", "10.253.0.2/30", "up", NULL };
-		char *route_argv[] = { "/usr/sbin/jexec", jailname, route_path, "add", "default",
-		    "10.253.0.1", NULL };
-		if (run_command(lo_argv[0], lo_argv, NULL) != 0 ||
-		    run_command(if_argv[0], if_argv, NULL) != 0 ||
-		    run_command(route_argv[0], route_argv, NULL) != 0)
-			goto cleanup;
-	} else {
-		fprintf(stderr, "Network disabled for %s\n", m.id);
-	}
-	char user_arg[128];
-	if (snprintf(user_arg, sizeof(user_arg), "-u%s", pw->pw_name) >= (int)sizeof(user_arg))
+	if (!prepare_state(id, pw, root, state_source, state_target))
+		return EX_CANTCREAT;
+	char *mount_argv[] = { "/sbin/mount", "-t", "nullfs", "-o", "rw,nosuid",
+	    state_source, state_target, NULL };
+	mounted = true;
+	if (run_command(mount_argv[0], mount_argv, NULL) != 0)
 		goto cleanup;
+	jid = jail_setv(JAIL_CREATE, "name", jailname, "path", root,
+	    "host.hostname", jailname, "persist", "true", "vnet", "new",
+	    "enforce_statfs", "2", "allow.raw_sockets", "false", "allow.mount", "false",
+	    "allow.chflags", "false", "allow.set_hostname", "false", NULL);
+	if (jid == -1 || interrupted) {
+		fprintf(stderr, "Could not create app jail: %s\n", jail_errmsg);
+		goto cleanup;
+	}
+	fprintf(stderr, "Network disabled for %s\n", m.id);
 	const char *term = getenv("TERM");
 	char term_env[128] = "TERM=dumb";
 	if (term != NULL && safe_text(term) && strlen(term) < sizeof(term_env) - 5)
@@ -1316,47 +1401,45 @@ run_app(const char *id, const char *username)
 	char user_env[160], logname_env[160];
 	snprintf(user_env, sizeof(user_env), "USER=%s", pw->pw_name);
 	snprintf(logname_env, sizeof(logname_env), "LOGNAME=%s", pw->pw_name);
-	char *envp[] = { "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/", "LANG=C",
-	    term_env, user_env, logname_env, NULL };
-	char *jexec_argv[] = { "/usr/sbin/jexec", user_arg, jailname, m.command, NULL };
-	struct sigaction sa = { .sa_handler = on_signal };
-	sigemptyset(&sa.sa_mask);
-	sigaction(SIGINT, &sa, NULL);
-	sigaction(SIGTERM, &sa, NULL);
-	exit_code = run_command(jexec_argv[0], jexec_argv, envp);
-	if (interrupted && exit_code == 0)
-		exit_code = 128 + SIGINT;
+	char *envp[] = { "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/.fba-state", "TMPDIR=/.fba-state", "LANG=C",
+	    "XDG_CONFIG_HOME=/.fba-state/config", "XDG_DATA_HOME=/.fba-state/data",
+	    "XDG_CACHE_HOME=/.fba-state/cache", "XDG_STATE_HOME=/.fba-state/state",
+	    "TERMINFO=/usr/share/terminfo", term_env, user_env, logname_env, NULL };
+	exit_code = run_jailed(jid, &m, username, pw->pw_uid, pw->pw_gid, envp);
+	if (interrupted)
+		exit_code = 128 + interrupted;
 cleanup:
-	if (jail_created) {
-		char *jail_rm[] = { "/usr/sbin/jail", "-r", jailname, NULL };
-		run_command(jail_rm[0], jail_rm, NULL);
+	if (jid != -1) {
+		int saved_signal = interrupted;
+		signal(SIGINT, SIG_IGN);
+		signal(SIGTERM, SIG_IGN);
+		signal(SIGHUP, SIG_IGN);
+		interrupted = 0;
+		if (jail_remove(jid) == -1) {
+			fprintf(stderr, "Could not remove jail %s; administrator cleanup required\n", jailname);
+			exit_code = EX_OSERR;
+		}
+		interrupted = saved_signal;
 	}
 	if (mounted) {
-		char *umount_argv[] = { "/sbin/umount", mountpoint, NULL };
-		run_command(umount_argv[0], umount_argv, NULL);
-	}
-	if (host_if[0] != '\0' && strncmp(host_if, "epair", 5) == 0) {
-		char *destroy[] = { "/sbin/ifconfig", host_if, "destroy", NULL };
-		run_command(destroy[0], destroy, NULL);
-	}
-	if (pf_rules_loaded) {
-		char *flush[] = { "/sbin/pfctl", "-F", "all", NULL };
-		run_command(flush[0], flush, NULL);
-	}
-	if (network_pf) {
-		char *disable[] = { "/sbin/pfctl", "-d", NULL };
-		run_command(disable[0], disable, NULL);
-	}
-	if (forwarding_changed && old_forwarding >= 0) {
-		if (sysctlbyname("net.inet.ip.forwarding", NULL, NULL, &old_forwarding,
-		    sizeof(old_forwarding)) == -1)
-			fprintf(stderr, "Could not restore IPv4 forwarding: %s\n", strerror(errno));
-	}
-	if (pf_file[0] != '\0')
-		unlink(pf_file);
-	if (lockfd != -1) {
-		flock(lockfd, LOCK_UN);
-		close(lockfd);
+		interrupted = 0;
+		signal(SIGINT, SIG_IGN);
+		signal(SIGTERM, SIG_IGN);
+		signal(SIGHUP, SIG_IGN);
+		struct statfs *mounts;
+		int count = getmntinfo(&mounts, MNT_NOWAIT);
+		if (count <= 0)
+			exit_code = EX_OSERR;
+		for (int i = 0; i < count; i++) {
+			if (strcmp(mounts[i].f_mntonname, state_target) != 0)
+				continue;
+			char *umount_argv[] = { "/sbin/umount", state_target, NULL };
+			if (run_command(umount_argv[0], umount_argv, NULL) != 0) {
+				fprintf(stderr, "App state remains mounted: %s\n", state_target);
+				exit_code = EX_OSERR;
+			}
+			break;
+		}
 	}
 	return exit_code < 0 ? EX_SOFTWARE : exit_code;
 }
@@ -1364,21 +1447,68 @@ cleanup:
 int
 main(int argc, char **argv)
 {
+	struct sigaction sa = { .sa_handler = on_signal };
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGINT, &sa, NULL);
+	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGHUP, &sa, NULL);
+	const char *name = strrchr(argv[0], '/');
+	name = name != NULL ? name + 1 : argv[0];
+	if (strcmp(name, "fba-run-helper") == 0) {
+		const char *user = getenv("DOAS_USER");
+		if (argc != 2 || getuid() != 0 || geteuid() != 0 || user == NULL || *user == '\0') {
+			fprintf(stderr, "Run helper requires native doas authorization and one app ID\n");
+			return EX_NOPERM;
+		}
+		return run_app(argv[1], user);
+	}
+	if (argc == 3 && strcmp(argv[1], "run") == 0 && geteuid() != 0) {
+		if (!valid_id(argv[2]))
+			return EX_USAGE;
+		execl(FBA_PREFIX "/bin/doas", "doas", FBA_PREFIX "/libexec/fba-run-helper", argv[2], NULL);
+		perror("native FBA authorization is unavailable");
+		return EX_UNAVAILABLE;
+	}
 	if (argc == 3 && strcmp(argv[1], "info") == 0) {
 		Manifest m;
 		EntryList list = {0};
-		char real_bundle[PATH_MAX];
-		if (realpath(argv[2], real_bundle) == NULL ||
-		    !validate_archive(real_bundle, &m, &list)) {
+		int fd = snapshot_bundle(argv[2]);
+		if (fd == -1 || !validate_archive(fd, &m, &list)) {
+			if (fd != -1)
+				close(fd);
 			entry_list_free(&list);
 			return EX_DATAERR;
 		}
-		print_info(&m, real_bundle);
+		close(fd);
+		print_info(&m, argv[2]);
 		entry_list_free(&list);
 		return 0;
 	}
-	if (argc == 3 && strcmp(argv[1], "install") == 0)
-		return install_bundle(argv[2]);
+	if (argc == 7 && strcmp(argv[2], "--key") == 0 &&
+	    strcmp(argv[4], "--signature") == 0) {
+		if (strcmp(argv[1], "install") == 0)
+			return install_bundle(argv[6], argv[3], argv[5]);
+		if (strcmp(argv[1], "update") == 0)
+			return update_bundle(argv[6], argv[3], argv[5]);
+		if (strcmp(argv[1], "verify") == 0) {
+			int fd = snapshot_bundle(argv[6]);
+			bool ok = fd != -1 && verify_bundle(fd, argv[3], argv[5]);
+			if (fd != -1)
+				close(fd);
+			if (ok)
+				printf("Verified publisher %s\n", argv[3]);
+			return ok ? 0 : EX_DATAERR;
+		}
+	}
+	if (argc == 4 && strcmp(argv[2], "--allow-unsigned") == 0) {
+		fprintf(stderr, "WARNING: installing development content without a publisher signature\n");
+		if (strcmp(argv[1], "install") == 0)
+			return install_bundle(argv[3], NULL, NULL);
+		if (strcmp(argv[1], "update") == 0)
+			return update_bundle(argv[3], NULL, NULL);
+	}
+	if (argc == 3 && strcmp(argv[1], "rollback") == 0)
+		return rollback_app(argv[2]);
 	if (argc == 2 && strcmp(argv[1], "list") == 0)
 		return list_apps();
 	if (argc == 5 && strcmp(argv[1], "run") == 0 && strcmp(argv[2], "--user") == 0)

@@ -1,0 +1,65 @@
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/sysctl.h>
+#include <netinet/in.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+int
+main(void)
+{
+	int jailed = 0;
+	size_t len = sizeof(jailed);
+	if (getuid() == 0 || geteuid() == 0 ||
+	    sysctlbyname("security.jail.jailed", &jailed, &len, NULL, 0) == -1 || jailed != 1)
+		return 1;
+	if (setuid(0) != -1 || seteuid(0) != -1 || setgid(0) != -1)
+		return 9;
+	for (int fd = 3; fd < 64; fd++)
+		if (fcntl(fd, F_GETFD) != -1 || errno != EBADF)
+			return 2;
+	if (access("/etc/fba-host-only", F_OK) == 0 || access("/dev/pf", F_OK) == 0 ||
+	    open("/manifest.json", O_WRONLY) != -1)
+		return 3;
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	struct sockaddr_in addr = { .sin_len = sizeof(addr), .sin_family = AF_INET,
+	    .sin_port = htons(9), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+	if (fd != -1 && connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0)
+		return 4;
+	if (fd != -1)
+		close(fd);
+	const char *home = getenv("HOME");
+	char state[256];
+	if (home == NULL || snprintf(state, sizeof(state), "%s/counter", home) >= (int)sizeof(state))
+		return 5;
+	unsigned counter = 0;
+	FILE *file = fopen(state, "r");
+	if (file != NULL) {
+		if (fscanf(file, "%u", &counter) != 1)
+			return 6;
+		fclose(file);
+	}
+	file = fopen(state, "w");
+	if (file == NULL) {
+		fprintf(stderr, "state write failed: %s uid=%u: %s\n", state, (unsigned)getuid(), strerror(errno));
+		return 7;
+	}
+	fprintf(file, "%u\n", counter + 1);
+	if (fclose(file) != 0)
+		return 8;
+	printf("uid=%u jailed=1 descriptors=clean image=protected network=isolated state=%u\n",
+	    (unsigned)getuid(), counter + 1);
+	fflush(stdout);
+#ifdef FBA_TEST_SLEEP
+	signal(SIGINT, SIG_IGN);
+	signal(SIGTERM, SIG_IGN);
+	for (;;)
+		pause();
+#endif
+	return 0;
+}
