@@ -1,0 +1,20 @@
+Started ordinary-user Wayland app, private desktop bus, Orca and test services; app PID 87196
+[00:00:00] [ info  ] [fba_HelloUI] Creating an empty jail ...
+[00:00:00] [ info  ] [fba_HelloUI] Done.
+00:00:00.046 [ERROR] [wlr] [backend/x11/backend.c:718] X11 error: op ChangeProperty (no minor), code Atom (no extension), sequence 59, value 0
+2026-12-30 08:52:02 - [main.c:329] Could not find config for output X11-1 ((null))
+FBA UI: org.r-freebsd.HelloUI / UID 1001 / isolated Wayland
+No ALTQ support in kernel
+ALTQ related functions disabled
+[00:00:00] [ info  ] [fba_HelloUI] Starting fba_HelloUI...
+fba_HelloUI: created
+Internet permitted; GPU render nodes 0 for org.r-freebsd.HelloUI
+
+
+(process:87093): dbind-WARNING **: 08:52:06.436: AT-SPI: Error in GetItems, sender=:1.4, error=Unknown object '/org/a11y/atspi/cache'
+AT-SPI action completed: Check internet
+
+(process:88789): dbind-WARNING **: 08:52:11.163: AT-SPI: Error in GetItems, sender=:1.4, error=Unknown object '/org/a11y/atspi/cache'
+AT-SPI action completed: Close app
+Packaged runtime: Hello World HTTPS verified through strict host-authorized policy; UID 1001, isolated Wayland
+UI exit removed app jail, network and mounts

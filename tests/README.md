@@ -10,7 +10,9 @@ make test
 Default tests validate the public `info` CLI against synthetic bundles, malformed
 manifests, traversal, special entries, duplicate paths, symlink ancestors,
 nonregular inputs, and a deterministic archive-source replacement regression.
-Privileged cases are skipped unless explicitly enabled. The SDK tests also run
+The unprivileged C policy contract test rejects ambiguous state options,
+unsupported host policy, and reserved-address lookalikes. Privileged cases are
+skipped unless explicitly enabled. The SDK tests also run
 on Linux with `python3 tests/test_build.py`; those checks do not establish
 FreeBSD runtime support. They cover archive layout/repeatability, path escapes,
 missing libraries, duplicate outputs, and GUI privilege/input boundaries.
@@ -102,3 +104,39 @@ and supplies a hostile caller prefix without editing that host config.
 Cleanup includes FBA-owned AppJail image mounts and ephemeral metadata. See
 [backend validation](../docs/BACKEND-VALIDATION.md) for coexistence, interrupted
 setup, firewall canaries, and the unchanged Wayland sample demonstration.
+
+## Authoritative host-policy regression
+
+`FBA_TEST_FIREWALL_POLICY=1` is a separate **destructive test-fixture opt-in**,
+for a disposable VM with console access only. Unlike `FBA_TEST_NETWORK`, this test
+reloads several synthetic root policies. It refuses to proceed unless `pfctl -sr`
+is exactly the canonical form of this marked fixture and the only root NAT rule
+is `nat-anchor "fba/*"`:
+
+```pf
+nat-anchor "fba/*"
+table <fba_test_canary> persist { 192.0.2.123 }
+block all
+anchor "fba/*"
+pass all keep state (if-bound) label "fba-policy-test-only"
+```
+
+Enable PF/IPv4 forwarding separately and connect over a new tracked SSH session
+before running it. Do not substitute this fixture for a workstation policy.
+
+```sh
+FBA_TEST_PRIVILEGED=1 FBA_TEST_NETWORK=1 FBA_TEST_FIREWALL_POLICY=1 \
+FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 make test
+```
+
+The matrix compares host and app TCP connects and actual UDP DNS replies under
+allowed traffic, outbound TCP/DNS blocks, a nested outbound block, an ingress
+block after the FBA hook, and default deny. It checks refusal of floating states,
+legacy quick hooks, nested floating passes, skipped FBA interfaces and existing
+reserved-address states. A seeded stale state must survive refusal unchanged.
+App exit must leave no original/reply/pre-NAT guest states, child filter/NAT rules
+or private table. Host rules (normalizing only the owned FBA anchor body), live
+unrelated SSH state IDs, canary table, interfaces, forwarding, devfs rulesets and
+disk policy must remain unchanged. The marked baseline is restored in `finally`.
+Test traffic requires reachable `1.1.1.1:443` and a usable host IPv4 DNS resolver.
+See [firewall validation](../docs/FIREWALL-VALIDATION.md).

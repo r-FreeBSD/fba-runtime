@@ -26,9 +26,14 @@ mismatched real/effective credentials and is not a privileged command executor.
 
 Network-off apps have an empty VNET. Internet grants require separately provisioned
 host PF hooks/forwarding, expose outbound public IPv4 plus scoped DNS, and deny
-host/private/IPv6 access. Runtime launch changes only its owned child anchor,
-labelled states and new epair, preserving root firewall policy. See NETWORK.md
+host/private/IPv6 access. FBA adds no pass rules: host policy authorizes traffic
+and owns state creation. A non-quick hook, default deny and interface-bound host
+states are required; incompatible policies fail closed without being rewritten.
+Runtime changes only its child anchor, new epair and states within its exclusively
+leased guest address, preserving unrelated host policy and states. See NETWORK.md
 for prerequisites and recovery; never flush the host firewall to recover FBA.
+The earlier 0.4.0 firewall-preservation claim is superseded by the confirmed
+floating-state bypass and the fix recorded in FIREWALL-VALIDATION.md.
 
 Desktop capabilities use a private Wayland compositor, filtered D-Bus/AT-SPI and
 explicit read-only file consent. Device grants preserve caller access and restrict

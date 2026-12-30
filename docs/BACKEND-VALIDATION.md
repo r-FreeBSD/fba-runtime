@@ -1,5 +1,9 @@
 # AppJail backend validation — FBA 0.4.0
 
+> Firewall-policy preservation claims in this historical record are superseded by
+> [FIREWALL-VALIDATION.md](FIREWALL-VALIDATION.md). Runtime 0.4.0 could bypass a
+> host egress deny through floating PF states; unchanged rule bytes were insufficient.
+
 Native target: FreeBSD 15.1-RELEASE amd64 in the disposable
 `freebsd-app-fba-test` VM, with the FreeBSD `appjail-5.11.0` package,
 Clang 19.1.7 and Rust 1.98.1. FBA's Hello World bundle remains **0.3.0**, with

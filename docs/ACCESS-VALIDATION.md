@@ -1,5 +1,9 @@
 # Internet and GPU permission validation
 
+> Firewall-policy preservation claims in this historical record are superseded by
+> [FIREWALL-VALIDATION.md](FIREWALL-VALIDATION.md). Runtime 0.4.0 could bypass a
+> host egress deny through floating PF states; unchanged rule bytes were insufficient.
+
 Native local checks ran on **FreeBSD 15.1-RELEASE amd64**, on 2026-12-30 UTC,
 in the disposable `freebsd-app-fba-test` VM. The source-to-FBA workflow and the
 GUI were executed as `fbatest`, UID 1001. Clang was 19.1.7; Rust/Cargo was

@@ -48,8 +48,11 @@ available for older bundles. See [desktop permissions](docs/DESKTOP.md) and
 [native desktop validation](docs/DESKTOP-VALIDATION.md) for the tested boundaries.
 
 Internet-enabled apps use administrator-provisioned PF hooks and isolated VNETs.
-Launch preserves existing host firewall rules, tables, states and forwarding
-policy. See [network/device provisioning](docs/NETWORK.md).
+FBA adds restrictions without pass rules; host rules alone authorize traffic.
+Launch preserves unrelated rules, tables, states and forwarding policy. Unsupported
+PF configurations fail closed, including the old quick-hook/floating-state setup.
+See [network/device provisioning](docs/NETWORK.md) and the
+[host-policy regression evidence](docs/FIREWALL-VALIDATION.md).
 
 This remains experimental: full standard desktop portals, physical GPU/camera
 qualification, resource quotas and independent security review are release gates.

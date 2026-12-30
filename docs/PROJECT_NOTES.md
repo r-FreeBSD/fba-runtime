@@ -45,7 +45,7 @@ bundles, scoped permissions, app data, lifecycle, and desktop mediation.
 | Package trust and distribution | Local public-key trust implemented; signed catalogs, HTTPS transport, freshness/rollback protection, key rotation/revocation and publisher namespace policy remain |
 | Build SDK and sample | `fba build` orchestrates a native compiler, bundles ELF dependencies and notices, validates output; locked Rust/egui Hello World sample includes a persistent greeting counter |
 | Managed runtimes | Define ABI/support policy, broaden IDs, share immutable runtime storage, handle dependencies and garbage collection |
-| Host networking | Scoped PF child anchors and epairs implemented; native DNS/public IPv4, private/host denial, normal/cancel cleanup and unchanged host policy tested. IPv6, concurrent app networks and broader host policies remain |
+| Host networking | Deny-only PF child anchors and epairs; host default/ingress/egress denies authoritative under the strict NETWORK.md contract. Old quick/floating integrations refused. See FIREWALL-VALIDATION.md; IPv6, concurrent networks and broader host policies remain |
 | Per-user storage | Private persistent home implemented; add quotas, backup/export and explicit data removal; test app schema migrations and rollback compatibility |
 | Resource isolation | Add supported process/memory/CPU/storage limits and adversarial tests; shared kernel and same host UID remain part of the threat model |
 | Desktop launch and metadata | Ordinary-user isolated Wayland compositor implemented; legacy nested X11 retained. Native VM demo captured. .desktop/AppStream integration, icons and MIME handling remain |
