@@ -20,7 +20,7 @@ missing libraries, duplicate outputs, and GUI privilege/input boundaries.
 Only in a disposable FreeBSD VM with console/recovery access:
 
 ```sh
-pkg install appjail libucl doas python3 xephyr socat xauth
+pkg install appjail libucl doas python3 py312-sqlite3 xephyr socat xauth
 make install
 FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 make test
 ```
@@ -233,3 +233,13 @@ The Rust Hello World client's tests check that it sends no content before
 consent and waits for a successful save acknowledgement. Run them with
 `cargo test --locked --manifest-path examples/hello-ui/Cargo.toml`.
 See [Save As](../docs/SAVE-AS.md) and [native evidence](../docs/SAVE-AS-VALIDATION.md).
+
+## Imagine export fixture
+
+`test_imagine_fixture.py` checks the original calibration PNG's checksums and
+pixel data, refusal to replace an existing gallery, and the export verifier's
+byte/ownership/mode checks. FreeBSD requires the matching Python SQLite extension
+(`pkg install py312-sqlite3` on the checked Python 3.12 target). This is a test
+prerequisite; the Imagine FBA uses bundled SQLite and needs no Python SQLite
+module. See [the Imagine example](../examples/imagine/README.md) for native Cargo
+and real-chooser test steps and [qualification](../docs/IMAGINE-VALIDATION.md).

@@ -57,3 +57,26 @@ A temporary helper-specific noninteractive doas test rule was removed afterwards
 No PF rules or forwarding settings changed. This does not certify screen-reader
 speech, physical hardware, arbitrary filesystem ACLs or Imagine itself; see
 [SAVE-AS-VALIDATION.md](../SAVE-AS-VALIDATION.md).
+
+## imagine/*.png
+
+Actual native captures on 2026-12-30: FreeBSD 15.1-RELEASE amd64, FBA runtime
+0.4.4, Imagine integration branch `work/freebsd-fba-export`, ordinary UID 1001
+inside its kernel jail. The app uses isolated Wayland/software graphics; its
+host chooser uses GTK 3. Captures came directly from the real window on a private
+Xvfb display, with xfwm4 framing the host chooser. No image editing or mockups
+were used. The chart is an original synthetic PNG made by the supplied fixture
+script; it does not demonstrate AI generation.
+
+`imagine-gallery.png` shows the selected private image; `imagine-save-dialog.png`
+shows per-use host consent naming the requesting app; `imagine-saved.png` shows
+its completed export; `imagine-save-denied.png` shows the disabled action after
+revocation. The fixture's original PNG and exported PNG match exactly. Temporary
+helper-only test authorization was removed; PF/forwarding were not changed.
+
+- `imagine-gallery.png`: `fcc437df14f0c5cdac9bed776486c152bf337a5b823941f25177a56b0b4dc757`.
+- `imagine-save-denied.png`: `d0ddcfd2a42a6949ae684873589991a518533e5ab0a5db331443511002282754`.
+- `imagine-save-dialog.png`: `4203b5035fa230abbb069f28b454e821f516773647f720c6a7fe060828315a28`.
+- `imagine-saved.png`: `b83ad94dc93dfa8b314b13f4d4aa4daf94e964ddaf8a9d601225ab0a17b93f36`.
+
+See [Imagine qualification](../IMAGINE-VALIDATION.md) for precise checks and limits.

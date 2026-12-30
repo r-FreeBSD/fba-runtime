@@ -18,6 +18,7 @@ test: fba
 	$(PYTHON) tests/test_build.py
 	$(PYTHON) tests/test_portal.py
 	$(PYTHON) tests/test_save_portal.py
+	$(PYTHON) tests/test_imagine_fixture.py
 	$(PYTHON) tests/test_languages.py
 	$(PYTHON) tests/test_install.py
 	$(PYTHON) tests/test_action.py

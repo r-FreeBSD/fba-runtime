@@ -89,6 +89,17 @@ Saving works offline and does not change host firewall rules.
 Actual runtime 0.4.4 dialog on FreeBSD 15.1 amd64, invoked by the ordinary-user
 Hello World sample under the separate offline test ID `org.r-freebsd.SaveDemo`.
 
+## Imagine as an FBA
+
+[The Imagine example](examples/imagine/README.md) packages the real Rust desktop
+app and demonstrates user-approved PNG export on FreeBSD 15.1 amd64. It includes
+the source integration patch, FBA recipe, an original calibration fixture, export
+verification tools and [native evidence](docs/IMAGINE-VALIDATION.md). The bundle
+runs offline with no host-folder or device grants. AI generation and service
+integration are outside this gallery/export qualification.
+
+![Imagine confirms a PNG saved through the host chooser on FreeBSD](docs/images/imagine/imagine-saved.png)
+
 ## More language examples
 
 The repository includes complete console samples with source, compiler commands,
@@ -236,7 +247,7 @@ ABIs, broader publisher namespaces, and patch-level compatibility remain gates.
 ## Development
 
 ```sh
-pkg install python3
+pkg install python3 py312-sqlite3
 make test
 # Only inside a disposable FreeBSD VM, after make install:
 FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 make test
