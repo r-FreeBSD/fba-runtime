@@ -8,6 +8,65 @@ use std::{
     time::Duration,
 };
 
+pub fn save_file(contents: &[u8]) -> io::Result<Option<()>> {
+    if contents.len() > 64 * 1024 * 1024 {
+        return Err(io::Error::other("Save As accepts files up to 64 MiB"));
+    }
+    let path = std::env::var("FBA_SAVE_PORTAL_SOCKET")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "File-save permission is off",
+            )
+        })?;
+    let mut socket = UnixStream::connect(path)?;
+    socket.set_read_timeout(Some(Duration::from_secs(310)))?;
+    socket.set_write_timeout(Some(Duration::from_secs(300)))?;
+    save_to(&mut socket, contents)
+}
+
+fn status(socket: &mut UnixStream) -> io::Result<Vec<u8>> {
+    let mut line = Vec::new();
+    while line.len() < 16 {
+        let mut byte = [0];
+        socket.read_exact(&mut byte)?;
+        line.push(byte[0]);
+        if byte[0] == b'\n' {
+            return Ok(line);
+        }
+    }
+    Err(io::Error::other("Invalid save-portal response"))
+}
+
+fn save_to(socket: &mut UnixStream, contents: &[u8]) -> io::Result<Option<()>> {
+    socket.write_all(b"SAVE\n")?;
+    match status(socket)?.as_slice() {
+        b"CANCEL\n" => return Ok(None),
+        b"READY\n" => (),
+        _ => {
+            return Err(io::Error::other(
+                "Choose a new filename in a folder you own; existing files are never replaced",
+            ))
+        }
+    }
+    writeln!(socket, "{}", contents.len())?;
+    socket.write_all(contents)?;
+    socket.write_all(b"COMMIT\n")?;
+    match status(socket)
+        .map_err(|_| {
+            io::Error::other("Save confirmation lost; check your chosen location before retrying")
+        })?
+        .as_slice()
+    {
+        b"SAVED\n" => Ok(Some(())),
+        _ => Err(io::Error::other(
+            "Save was not confirmed; check your chosen location before retrying",
+        )),
+    }
+}
+
 pub fn open_file() -> io::Result<Option<File>> {
     let path = std::env::var("FBA_PORTAL_SOCKET")
         .ok()
@@ -100,6 +159,45 @@ fn receive_file(socket: &UnixStream) -> io::Result<Option<File>> {
 mod tests {
     use super::*;
     use std::io::Write;
+    #[test]
+    fn save_waits_for_consent_and_acknowledgement() {
+        for reply in [
+            b"CANCEL\n".as_slice(),
+            b"ERROR\n",
+            b"UNKNOWN\n",
+            b"XXXXXXXXXXXXXXXX",
+        ] {
+            let (mut client, mut broker) = UnixStream::pair().unwrap();
+            broker.write_all(reply).unwrap();
+            let result = save_to(&mut client, b"synthetic export");
+            if reply == b"CANCEL\n" {
+                assert!(result.unwrap().is_none());
+            } else {
+                assert!(result.is_err());
+            }
+            drop(client);
+            let mut request = String::new();
+            broker.read_to_string(&mut request).unwrap();
+            assert_eq!(request, "SAVE\n");
+        }
+        for reply in [b"SAVED\n".as_slice(), b"ERROR\n", b""] {
+            let (mut client, mut broker) = UnixStream::pair().unwrap();
+            let worker = std::thread::spawn(move || {
+                broker.write_all(b"READY\n").unwrap();
+                let mut request = [0; 31];
+                broker.read_exact(&mut request).unwrap();
+                assert_eq!(&request, b"SAVE\n16\nsynthetic exportCOMMIT\n");
+                broker.write_all(reply).unwrap();
+            });
+            let result = save_to(&mut client, b"synthetic export");
+            if reply == b"SAVED\n" {
+                assert!(result.unwrap().is_some());
+            } else {
+                assert!(result.is_err());
+            }
+            worker.join().unwrap();
+        }
+    }
     #[test]
     fn malformed_and_cancelled_responses_do_not_grant_a_file() {
         for (message, valid_cancel) in [

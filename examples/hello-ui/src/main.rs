@@ -291,6 +291,22 @@ impl eframe::App for Hello {
                                     context.request_repaint();
                                 });
                             }
+                            if ui.add_enabled(self.desktop_request.is_none(), egui::Button::new("Save greeting as…")).clicked() {
+                                let (send, receive) = mpsc::channel();
+                                self.desktop_request = Some(receive);
+                                self.desktop_status = "Choose a new filename in the host Save As dialog…".into();
+                                let contents = format!("Hello from an FBA!\nSaved greetings: {}\n", self.count);
+                                let context = ui.ctx().clone();
+                                std::thread::spawn(move || {
+                                    let message = match portal::save_file(contents.as_bytes()) {
+                                        Ok(Some(())) => "Greeting saved to your chosen location. No folder access was granted.".into(),
+                                        Ok(None) => "Save cancelled. No file was created.".into(),
+                                        Err(error) => format!("Save As: {error}"),
+                                    };
+                                    let _ = send.send(message);
+                                    context.request_repaint();
+                                });
+                            }
                             if ui.add_enabled(self.desktop_request.is_none(), egui::Button::new("Test audio output")).clicked() {
                                 let (send, receive) = mpsc::channel();
                                 self.desktop_request = Some(receive);

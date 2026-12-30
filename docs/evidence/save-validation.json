@@ -1,0 +1,107 @@
+{
+  "date_utc": "2026-12-30",
+  "base_commit": "44bd7f50a444291ea07343cbc9d39dd1bea96a80",
+  "runtime_version": "0.4.4",
+  "native": "FreeBSD 15.1-RELEASE amd64",
+  "filesystem": "UFS",
+  "source_sha256": {
+    "src/fba.c": "094479b572adf15179a740a25a9f3a344f98e01fbad9aa1c1991fc8093a526cb",
+    "src/access.h": "e86473f95b3f6b5686b6568ed43ef75758c8435647138cc96c55ef410e62fd36",
+    "src/backend.h": "d4d2226708172fb96a02e061566927b3845e25db002eb94c93c9a8d9d1b6a708",
+    "tools/fba-gui.py": "d0f5b067d661ed9fa6498be739be258678a8c198e2fba20305604052f9596c06",
+    "tools/fba-portal.py": "052e5ab4a3bd13134538fd9189c7d3d5406dae564a8d944e0ab64afdf68a3372",
+    "examples/hello-ui/src/main.rs": "0dbb7a2e79e346d3fceba99ddec6479855627e2aa6c2895a980d6698386070f0",
+    "examples/hello-ui/src/portal.rs": "bc4f0c892332e8da27c73de96801a7b85424a4909a3b580cfd6a802c9ba8d848",
+    "examples/hello-ui/fba.json": "04b8179cefa309f9f72c6c9fe1574f362f6be6f8fc9f41ffeed175171c018d1f",
+    "tests/test_runtime.py": "ac38781b03bda2ceefa55600361cde2df79229d339ebedf6482de13cb98dfdb2",
+    "tests/test_save_portal.py": "a5c866e375cdb8a6f2648ad746051f4d8773dd20d5187c424b6d33424d497522",
+    "tests/save-probe.c": "0066106b821aec473118c0d97acbc84d5f237953d9288bba34ba59393980819a",
+    "tests/test_build.py": "1f6339f471785ffc95118b4850aac8a2c17ee82cca31a0870ec519066c79fb3a",
+    "Makefile": "192d22663699b3bcc452b4c54557b4b9807f584b0bbbbef53caa1604cfcb60a3",
+    "packaging/freebsd/package.sh": "07c40b6915b860243d2203bde21f621d557badeee2e701644b6b5c6f00ca625a"
+  },
+  "runtime_sha256": "3a28de79cc33ef812a5fd3343e5473873b107b2b4da89347eb541f5b4e1d77df",
+  "package_sha256": "d896522c8991f9d043f2650aecdb9605af04eaf023223049c0880e137daa7725",
+  "package_built_as_uid": 1001,
+  "package_installed_version": "0.4.4",
+  "package_integrity": "passed pkg check -s",
+  "installed_save_guides_screenshot_and_sample": true,
+  "package_example_inventory_matches_repository": true,
+  "tests": {
+    "runtime": {
+      "total": 24,
+      "passed": 22,
+      "skipped_pf_fixtures": 2
+    },
+    "read_only_portal": 6,
+    "save_portal": 16,
+    "sdk_frontend": 15,
+    "staging": 2,
+    "action_boundaries": 3,
+    "distinct_python_passed": 64,
+    "python_skipped": 2,
+    "rust_passed": 4,
+    "final_jail_acl_rerun": "passed, not counted twice",
+    "strict_c_build": "passed as UID 1001 with -Werror",
+    "languages_network_matrix": "not rerun",
+    "hosted_action": "not run"
+  },
+  "gui": {
+    "uid": 1001,
+    "app_id": "org.r-freebsd.SaveDemo",
+    "network": false,
+    "transport": "isolated Wayland nested on Xvfb",
+    "gtk_chooser": true,
+    "keyboard_space_and_escape": true,
+    "named_accessible_button": true,
+    "cancel_preserved_files": true,
+    "existing_name_refused": true,
+    "saved_exact_bytes": true,
+    "saved_mode": "0600",
+    "saved_uid": 1001,
+    "status": "Greeting saved to your chosen location. No folder access was granted.",
+    "dialog_image_dimensions": [
+      1106,
+      856
+    ],
+    "no_temporary_upload_files": true
+  },
+  "sample_bundle": {
+    "id": "org.r-freebsd.SaveDemo",
+    "version": "0.4.0",
+    "sha256": "fa60f3d0a28880648f843d4c070396fbee88b8eb514115dc89111253cb86371b",
+    "bytes": 65783398,
+    "signed": false,
+    "network": false,
+    "separate_test_id": true
+  },
+  "preservation": {
+    "entire_recorded_baseline_equal": true,
+    "shared_appjail_tree_and_host_config": true,
+    "disk_pf_config": true,
+    "pf_unloaded": true,
+    "forwarding_off": true,
+    "interfaces_jails_mounts": true,
+    "authorization_policy_absent_restored": true,
+    "existing_hello_ui_greeting_counter_11": true,
+    "test_app_and_state_removed": true,
+    "no_private_test_displays": true
+  },
+  "screenshot": {
+    "path": "docs/images/save-as-dialog.png",
+    "sha256": "853caf6371f8e926aa1b8fda95d75d59d467756d1b8017b458d7208d5ea068e4"
+  },
+  "limitations": [
+    "new files only",
+    "64 MiB limit",
+    "nontrivial ACLs refused",
+    "hard-link support required",
+    "non-UFS and real extended ACL configurations not qualified",
+    "screen-reader speech not checked",
+    "Imagine itself not ported or packaged",
+    "production security certification not established"
+  ],
+  "vm_original_definition_restored_exactly": true,
+  "vm_shut_off_confirmed": true,
+  "temporary_management_listener_removed": true
+}

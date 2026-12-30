@@ -212,3 +212,24 @@ The example workflow `.github/workflows/package-fba.yml` uses the repository-roo
 Action to package the Go sample and upload an unsigned artifact. Native helper
 results do not establish hosted wrapper success; see
 [installation/Action evidence](../docs/INSTALL-VALIDATION.md) for what was observed.
+
+## Save As portal
+
+`make test` includes `test_save_portal.py`, with ordinary-user socket tests for
+create-only atomic saves, exact binary content/mode, cancellation, disconnection,
+commit validation, size/deadline limits, untrusted paths/ACLs, destination races,
+I/O failure and cleanup. FreeBSD runs use real `getpeereid`; non-FreeBSD tests
+mock only that credential API. Chooser results are synthetic in these tests.
+
+With `FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1`, `test_runtime.py` also launches
+a static C Save As client through the installed helper inside a real FBA jail,
+with an ordinary-user test broker. It verifies successful saving, missing access
+after a permission-revoking update, rollback restoration, hidden host folders,
+mode/ownership and unchanged mounts/jails/interfaces/devfs/forwarding/PF baseline.
+The test stubs its graphical socket and chooser; it does not install a test
+consent bypass into the product. It requires no network/PF fixture.
+
+The Rust Hello World client's tests check that it sends no content before
+consent and waits for a successful save acknowledgement. Run them with
+`cargo test --locked --manifest-path examples/hello-ui/Cargo.toml`.
+See [Save As](../docs/SAVE-AS.md) and [native evidence](../docs/SAVE-AS-VALIDATION.md).

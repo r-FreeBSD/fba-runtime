@@ -36,10 +36,11 @@ The earlier 0.4.0 firewall-preservation claim is superseded by the confirmed
 floating-state bypass and the fix recorded in FIREWALL-VALIDATION.md.
 
 Desktop capabilities use a private Wayland compositor, filtered D-Bus/AT-SPI and
-explicit read-only file consent. Device grants preserve caller access and restrict
-audio direction with root-owned private nodes. See DESKTOP.md for exact contracts.
+explicit read-only opening and per-use Save As consent. Device grants preserve
+caller access and restrict audio direction with root-owned private nodes.
+See DESKTOP.md for exact contracts.
 Administrative installation/update approves static permissions; per-use consent
-currently applies to file opening, not direct device access.
+applies to file opening and saving, not direct device access.
 
 AppJail runs with FBA-owned configuration and a template without image exec
 hooks. FBA verifies kernel jail restrictions before launch, supervises backend
@@ -66,9 +67,11 @@ the app can read. Accessibility intentionally allows assistive clients to inspec
 and control this app. Legacy X11 has a broader protocol surface than Wayland.
 Even Wayland is a parser/driver boundary requiring ongoing maintenance and review.
 
-The read-only chooser does not provide a complete standard portal suite. It lacks
-revocation, write/save, clipboard, screencast and PipeWire mediation. Selected
-files can change after opening. App images and pinned CA bundles need rebuilding
+The FBA-specific brokers do not provide a complete standard portal suite.
+Save As creates new files only, with bounded uploads and no folder grants; see
+[SAVE-AS.md](SAVE-AS.md) for interruption and durability limits. Revocation of open
+read descriptors, overwriting, clipboard, screencast and PipeWire mediation remain.
+Selected files can change after opening. App images and pinned CA bundles need rebuilding
 for security updates. Permission increases on update require administrator review;
 there is no graphical permission-diff approval interface yet.
 

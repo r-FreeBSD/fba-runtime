@@ -102,11 +102,13 @@ class RuntimeTests(unittest.TestCase):
 
     def test_desktop_permissions_fail_closed(self):
         self.manifest["permissions"]["devices"] = ["wayland"]
-        for value in ({"file-open": "yes"}, {"session-bus": True}, {"notifications\x00hidden": True}, ["file-open"]):
+        for value in ({"file-open": "yes"}, {"file-save": "yes"}, {"session-bus": True}, {"notifications\x00hidden": True}, ["file-open"]):
             self.manifest["permissions"]["desktop"] = value
             self.cli("info", self.bundle(), success=False)
-        self.manifest["permissions"]["desktop"] = {"file-open": True, "notifications": True, "accessibility": True}
+        self.manifest["permissions"]["desktop"] = {"file-open": True, "file-save": True, "notifications": True, "accessibility": True}
         self.assertIn("isolated Wayland", self.cli("info", self.bundle()).stdout)
+        self.assertIn("file-save=ask", self.cli("info", self.bundle()).stdout)
+        self.manifest["permissions"]["desktop"] = {"file-save": True}
         self.manifest["permissions"]["devices"] = ["wayland", "nested-x11"]
         self.cli("info", self.bundle(), success=False)
         self.manifest["permissions"]["devices"] = []
@@ -124,6 +126,116 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(child.stdout.strip(), str(account.pw_uid))
         relative = subprocess.run(["su", "-m", "nobody", "-c", supervisor + " id"], capture_output=True, text=True, timeout=5)
         self.assertNotEqual(relative.returncode, 0)
+
+    @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_AUTH_HELPER") == "1",
+                         "requires installed helper in a disposable FreeBSD VM")
+    def test_save_portal_jail_permission_update_and_rollback(self):
+        import importlib.util, secrets, socket, time
+        spec = importlib.util.spec_from_file_location("save_broker", ROOT / "tools/fba-portal.py")
+        portal = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(portal)
+        account = pwd.getpwnam("nobody")
+        self.work.chmod(0o755)
+        exports = self.work / "exports"
+        exports.mkdir(mode=0o700)
+        os.chown(exports, account.pw_uid, account.pw_gid)
+        appdir = Path("/var/db/fba/apps") / self.id
+        state = Path("/var/db/fba/data") / str(account.pw_uid) / self.id
+        self.assertFalse(appdir.exists())
+        self.assertFalse(state.exists())
+        self.addCleanup(self.clean_app, appdir)
+        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        probe = self.work / "save-probe"
+        subprocess.run(["cc", "-static", "-Wall", "-Wextra", "-Werror", "-o", str(probe),
+                        '-DFBA_HOST_FILE="' + str(exports) + '"', str(ROOT / "tests/save-probe.c")], check=True)
+        before = [subprocess.check_output(command) for command in
+                  (["mount", "-p"], ["jls", "-n"], ["ifconfig", "-l"], ["devfs", "rule", "showsets"],
+                   ["sysctl", "-n", "net.inet.ip.forwarding"])]
+        pf_before = Path("/dev/pf").exists()
+        disk_pf = Path("/etc/pf.conf").read_bytes() if Path("/etc/pf.conf").exists() else None
+        self.manifest["permissions"]["devices"] = ["wayland"]
+        self.manifest["permissions"]["desktop"] = {"file-save": True}
+        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+
+        def run_gui(enabled, number):
+            token = secrets.token_hex(16)
+            process = subprocess.Popen(["/usr/local/libexec/fba-run-helper", "--gui", token, self.id],
+                                       env=dict(os.environ, DOAS_USER="nobody"),
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            broker = None
+            sockets = []
+            session = state / ("session-" + token)
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    self.assertTrue(selector.select(timeout=15), "helper policy timed out")
+                policy = json.loads(process.stdout.readline().removeprefix(b"FBA_SESSION "))
+                self.assertIs(policy["file_save"], enabled)
+                self.assertFalse(policy["file_open"])
+                session.mkdir(mode=0o700)
+                os.chown(session, account.pw_uid, account.pw_gid)
+                for name in (["wayland-1", "save-portal"] if enabled else ["wayland-1"]):
+                    listener = socket.socket(socket.AF_UNIX)
+                    listener.bind(str(session / name))
+                    (session / name).chmod(0o600)
+                    os.chown(session / name, account.pw_uid, account.pw_gid)
+                    listener.listen(1)
+                    listener.settimeout(10)
+                    sockets.append(listener)
+                if enabled:
+                    destination = exports / f"export-{number}.txt"
+                    broker = os.fork()
+                    if broker == 0:
+                        try:
+                            os.initgroups(account.pw_name, account.pw_gid)
+                            os.setgid(account.pw_gid)
+                            os.setuid(account.pw_uid)
+                            connection, _ = sockets[-1].accept()
+                            with connection:
+                                portal.handle_request(connection, True, lambda: {
+                                    "destination": portal.selected_destination(destination)})
+                            os._exit(0)
+                        except BaseException:
+                            os._exit(1)
+                (session / "ready").touch(mode=0o600)
+                os.chown(session / "ready", account.pw_uid, account.pw_gid)
+                output, error = process.communicate(timeout=20)
+                self.assertEqual(process.returncode, 0, output.decode() + error.decode())
+                self.assertIn(b"save=confirmed" if enabled else b"save=denied", error)
+                self.assertIn(b"jailed=1 host-folder=hidden", error)
+                if enabled:
+                    self.assertEqual(destination.read_bytes(), b"synthetic jail export\n")
+                    self.assertEqual(destination.stat().st_uid, account.pw_uid)
+                    self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+                    pid, status = os.waitpid(broker, 0)
+                    broker = None
+                    self.assertEqual(status, 0)
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.communicate(timeout=15)
+                if broker:
+                    os.kill(broker, signal.SIGTERM)
+                    os.waitpid(broker, 0)
+                for listener in sockets:
+                    listener.close()
+                if session.exists():
+                    shutil.rmtree(session)
+
+        run_gui(True, 1)
+        self.manifest["version"] = "2"
+        self.manifest["permissions"]["desktop"]["file-save"] = False
+        self.cli("update", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        run_gui(False, 2)
+        self.cli("rollback", self.id)
+        run_gui(True, 3)
+        self.cli("uninstall", self.id)
+        after = [subprocess.check_output(command) for command in
+                 (["mount", "-p"], ["jls", "-n"], ["ifconfig", "-l"], ["devfs", "rule", "showsets"],
+                  ["sysctl", "-n", "net.inet.ip.forwarding"])]
+        self.assertEqual(before, after)
+        self.assertEqual(pf_before, Path("/dev/pf").exists())
+        self.assertEqual(disk_pf, Path("/etc/pf.conf").read_bytes() if Path("/etc/pf.conf").exists() else None)
 
     @unittest.skipUnless(PRIVILEGED, "requires disposable FreeBSD VM")
     def test_same_uid_host_process_is_not_visible_or_debuggable(self):

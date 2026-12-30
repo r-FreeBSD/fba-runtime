@@ -2,7 +2,7 @@
 
 This example turns Rust source into an `.fba` and launches a native egui window
 inside a FreeBSD jail. The app has a sidebar, a **Say hello** button, a persistent
-greeting counter, an explicit **Check internet** button, read-only document sharing, audio output, graphics status, and a
+greeting counter, an explicit **Check internet** button, read-only document sharing, user-approved Save As, audio output, graphics status, and a
 **Close app** button. The runtime and build tools are in
 this repository; no Linux container or Linux Flatpak file is involved.
 
@@ -162,8 +162,25 @@ OSS playback/microphone denial and Orca checks. Earlier
 [initial UI](../../docs/HELLO-UI-VALIDATION.md) and
 [internet/GPU](../../docs/ACCESS-VALIDATION.md) evidence describes older versions.
 
-This read-only chooser is an FBA-specific broker, not the full XDG portal suite.
+These file choosers are FBA-specific brokers, not the full XDG portal suite.
 Physical GPU acceleration/camera capture, a native host Wayland session, broader
 assistive technology coverage and production sandbox security remain unqualified.
 See the [security model and release gates](../../docs/SECURITY.md).
 Linux, GhostBSD, NetBSD and OpenBSD are not established by this FreeBSD demo.
+
+## Export a greeting with Save As
+
+The sample declares `file-save` separately from `file-open`. Click **Save greeting
+as…**, choose a folder you own and a **new** filename in the host dialog, then
+press **Save new file**. The exported text contains the greeting count. Cancel
+creates nothing, and existing files are never replaced. Saving works offline;
+set `app.permissions.network` to `false` before building if your host is not
+provisioned for the sample's internet demonstration. Do not change firewall
+rules just to try Save As.
+
+The app waits for the broker's completed-save confirmation. Its Rust client is
+[`src/portal.rs`](src/portal.rs); call `portal::save_file(bytes)` with encoded text
+or image content. `Some(())` confirms saving and `None` means cancellation.
+The app receives no host filename, directory or writable destination descriptor.
+The initial maximum is 64 MiB. See the [complete Save As guide](../../docs/SAVE-AS.md)
+for the wire protocol, developer integration and failure recovery.

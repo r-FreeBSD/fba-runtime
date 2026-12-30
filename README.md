@@ -53,8 +53,8 @@ cleanup on cancellation. See [AppJail backend validation](docs/BACKEND-VALIDATIO
 exact checks and limits, and [completion gates](docs/PROJECT_NOTES.md) for the
 work remaining before a release can claim the full application platform.
 
-GUI bundles can use an isolated Wayland compositor, a read-only file chooser,
-filtered notification and accessibility buses, and explicit GPU/audio/camera
+GUI bundles can use an isolated Wayland compositor, read-only opening,
+user-approved Save As, filtered notification and accessibility buses, and explicit GPU/audio/camera
 permissions. The Hello World UI demonstrates file consent, HTTPS, audio output,
 accessible controls and live status announcements. Legacy nested X11 remains
 available for older bundles. See [desktop permissions](docs/DESKTOP.md) and
@@ -75,6 +75,19 @@ FreeBSD is the initial target; other BSDs require separate backends or validatio
 FBA uses a private [AppJail backend](docs/BACKEND.md) for jail lifecycle.
 Existing FBA bundles, permissions, Wayland and updates retain their interfaces.
 Host AppJail configuration and firewall policy are not adopted or rewritten.
+
+## Save to a chosen location
+
+The updated Hello World UI includes **Save greeting as…**. With the separate
+`file-save` permission, each export opens a host dialog where you choose a new
+filename. The app cannot browse that folder or overwrite existing files.
+Read the [Save As walkthrough and app integration guide](docs/SAVE-AS.md).
+Saving works offline and does not change host firewall rules.
+
+![Native FreeBSD Save As dialog naming the requesting FBA and letting the user choose a new file](docs/images/save-as-dialog.png)
+
+Actual runtime 0.4.4 dialog on FreeBSD 15.1 amd64, invoked by the ordinary-user
+Hello World sample under the separate offline test ID `org.r-freebsd.SaveDemo`.
 
 ## More language examples
 
@@ -185,7 +198,7 @@ uninstall; automatic garbage collection and power-loss durability are release
 gates. Version strings are labels, not a semantic-version ordering policy.
 
 GUI support exposes private per-app display sockets and the fixed null, zero,
-random and urandom devices. Optional filtered buses, read-only file consent and
+random and urandom devices. Optional filtered buses, read-only opening, Save As consent and
 directional media/GPU grants are described in [DESKTOP.md](docs/DESKTOP.md).
 The host display cookie, control socket and unrestricted buses are not exposed.
 
@@ -193,7 +206,9 @@ Each user receives a separate writable home at `/.fba-state` inside the jail.
 Its backing directory is `/var/db/fba/data/<uid>/<app-id>`, with mode 0700 and
 that user's ownership. Runtime-controlled parent directories keep privileged
 mount sources stable. XDG config/data/cache/state paths and `TMPDIR` point into
-that private home. No other host filesystem grants are available. User data
+that private home. The [Save As portal](docs/SAVE-AS.md) can create one user-approved host file
+(up to 64 MiB, new files only) without exposing its folder. No host folder grants
+are available. User data
 survives update, rollback, and uninstall; removal of data is a separate explicit
 administrative operation after backup. Rollback does not reverse app data
 migrations.

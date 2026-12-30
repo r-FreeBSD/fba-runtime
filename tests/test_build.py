@@ -35,7 +35,7 @@ class DesktopPolicyTests(unittest.TestCase):
     def test_policy_comes_from_the_authorized_helper_and_is_strictly_typed(self):
         import io, json
         policy = {"id": "org.r-freebsd.Test", "uid": gui.os.getuid(),
-                  **{key: False for key in ("wayland", "gpu", "file_open", "notifications", "accessibility")}}
+                  **{key: False for key in ("wayland", "gpu", "file_open", "file_save", "notifications", "accessibility")}}
         helper = type("Helper", (), {"stdout": io.BytesIO(b"FBA_SESSION " + json.dumps(policy).encode() + b"\n")})()
         selector = type("Selector", (), {"register": lambda *_: None, "select": lambda *_, **kw: [True],
                                         "__enter__": lambda self: self, "__exit__": lambda *_: None})()
@@ -46,6 +46,15 @@ class DesktopPolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gui.session_config(helper, policy["id"])
             policy["gpu"] = True
+            policy["file_save"] = "yes"
+            helper.stdout = io.BytesIO(b"FBA_SESSION " + json.dumps(policy).encode() + b"\n")
+            with self.assertRaises(ValueError):
+                gui.session_config(helper, policy["id"])
+            del policy["file_save"]
+            helper.stdout = io.BytesIO(b"FBA_SESSION " + json.dumps(policy).encode() + b"\n")
+            with self.assertRaises(ValueError):
+                gui.session_config(helper, policy["id"])
+            policy["file_save"] = False
             helper.stdout = io.BytesIO(b"FBA_SESSION " + json.dumps(policy).encode() + b"\n")
             with self.assertRaises(ValueError):
                 gui.session_config(helper, "org.r-freebsd.Other")
