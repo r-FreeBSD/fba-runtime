@@ -37,7 +37,7 @@ class RuntimeTests(unittest.TestCase):
 
     def cli(self, *args, success=True, **kwargs):
         result = subprocess.run([str(FBA), *map(str, args)], capture_output=True,
-                                text=True, timeout=15, **kwargs)
+                                text=True, timeout=30, **kwargs)
         if success:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         else:
@@ -72,6 +72,13 @@ class RuntimeTests(unittest.TestCase):
             shutil.rmtree(backend)
         if appdir.exists():
             shutil.rmtree(appdir)
+
+    def test_host_policy_contract(self):
+        check = self.work / "policy-check"
+        subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I/usr/local/include",
+                        "-L/usr/local/lib", "-o", str(check), str(ROOT / "tests/policy.c"),
+                        "-lucl", "-larchive", "-lcrypto", "-ljail"], check=True)
+        subprocess.run([str(check)], check=True, capture_output=True)
 
     def test_manifest_is_literal_data(self):
         self.manifest["name"] = "${FBA_TEST_LITERAL}"
@@ -504,6 +511,14 @@ class RuntimeTests(unittest.TestCase):
                     self.assertEqual(occupied, subprocess.check_output(["pfctl", "-a", anchor, "-sr"]))
                 finally:
                     subprocess.run(["pfctl", "-a", anchor, "-F", "rules"], check=True)
+                fixture.write_text('table <occupied_table> persist { 192.0.2.99 }\n')
+                subprocess.run(["pfctl", "-a", anchor, "-f", str(fixture)], check=True)
+                occupied = subprocess.check_output(["pfctl", "-a", anchor, "-t", "occupied_table", "-Ts"])
+                try:
+                    self.assertIn("already occupied", self.cli("run", "--user", "nobody", self.id, success=False).stderr)
+                    self.assertEqual(occupied, subprocess.check_output(["pfctl", "-a", anchor, "-t", "occupied_table", "-Ts"]))
+                finally:
+                    subprocess.run(["pfctl", "-a", anchor, "-F", "Tables"], check=True)
                 self.assertIn("dns=ok public-tcp=ok host-private-metadata=denied ipv6=denied",
                               self.cli("run", "--user", "nobody", self.id).stdout)
             else:
@@ -519,6 +534,129 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(process.returncode, 143, stdout + stderr)
             self.assertEqual(before, [subprocess.check_output(command) for command in snapshots])
             self.assertEqual(config, pfconf.read_bytes() if pfconf.exists() else None)
+        self.cli("uninstall", self.id)
+
+    @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_FIREWALL_POLICY") == "1",
+                         "requires explicitly provisioned, disposable policy-reload fixture")
+    def test_host_firewall_decisions_are_authoritative(self):
+        baseline = ('block drop all\nanchor "fba/*" all\n'
+                    'pass all flags S/SA keep state (if-bound) label "fba-policy-test-only"\n')
+        original = subprocess.check_output(["pfctl", "-sr"], text=True)
+        self.assertEqual(original, baseline, "refusing to reload a non-test host firewall")
+        self.assertEqual(subprocess.check_output(["pfctl", "-sn"], text=True), 'nat-anchor "fba/*" all\n')
+        remote = os.environ.get("SSH_CONNECTION", "").split()
+        self.assertEqual(len(remote), 4, "run this disposable test through its tracked SSH connection")
+        endpoint = remote[0] + ":" + remote[1]
+        import re
+        def ssh_states():
+            # Each state header is followed by its detail lines.
+            ids, selected = [], False
+            for line in subprocess.check_output(["pfctl", "-ss", "-vv"], text=True).splitlines():
+                if line and not line[0].isspace(): selected = endpoint in line
+                match = re.search(r"id: ([0-9a-f]+)", line)
+                if selected and match: ids.append(match.group(1))
+            return ids
+        unrelated = ssh_states()
+        self.assertTrue(unrelated)
+        snapshots = [["pfctl", "-t", "fba_test_canary", "-Ts"], ["ifconfig", "-l"],
+                     ["sysctl", "-n", "net.inet.ip.forwarding"], ["devfs", "rule", "showsets"]]
+        before = [subprocess.check_output(command) for command in snapshots]
+        pfconf = Path("/etc/pf.conf")
+        disk_policy = pfconf.read_bytes() if pfconf.exists() else None
+        import ipaddress
+        address = next(line.split()[1] for line in Path("/etc/resolv.conf").read_text().splitlines()
+                       if line.strip().startswith("nameserver ")
+                       and isinstance(ipaddress.ip_address(line.split()[1]), ipaddress.IPv4Address)
+                       and not ipaddress.ip_address(line.split()[1]).is_loopback)
+        probe = self.work / "policy-probe"
+        subprocess.run(["cc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
+                        '-DTEST_DNS="' + address + '"', "-o", str(probe), str(ROOT / "tests/policy-probe.c")], check=True)
+        appdir = Path("/var/db/fba/apps") / self.id
+        state = Path("/var/db/fba/data/65534") / self.id
+        self.assertFalse(appdir.exists()); self.assertFalse(state.exists())
+        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        self.addCleanup(self.clean_app, appdir)
+        self.manifest["permissions"]["network"] = True
+        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        policy = self.work / "host-policy.conf"
+        prefix = 'nat-anchor "fba/*"\ntable <fba_test_canary> persist { 192.0.2.123 }\n'
+        base_filter = 'block all\nanchor "fba/*"\n'
+        allow = 'pass all keep state (if-bound) label "fba-policy-test-only"\n'
+        def load(extra="", passes=allow, hook=base_filter):
+            policy.write_text(prefix + hook + extra + passes)
+            subprocess.run(["pfctl", "-f", str(policy)], check=True, capture_output=True)
+        def host_rules():
+            rules = subprocess.check_output(["pfctl", "-a", "*", "-sr"], text=True)
+            return re.sub(r'anchor "fba/\*" all \{\n.*?^\}', 'anchor "fba/*" all {\n}',
+                          rules, flags=re.MULTILINE | re.DOTALL)
+        cases = [
+            ("allowed TCP and UDP replies", "", allow, "tcp=1 dns-udp=1", "tcp=1 dns-udp=1"),
+            ("host egress TCP deny", 'block return out quick inet proto tcp to 1.1.1.1 port 443\n', allow, "tcp=0 dns-udp=1", "tcp=0 dns-udp=1"),
+            ("nested host egress deny", 'anchor "host-deny" {\nblock return out quick inet proto tcp to 1.1.1.1 port 443\n}\n', allow, "tcp=0 dns-udp=1", "tcp=0 dns-udp=1"),
+            ("host egress DNS deny", 'block return out quick inet proto udp to ' + address + ' port 53\n', allow, "tcp=1 dns-udp=0", "tcp=1 dns-udp=0"),
+            ("host ingress deny after FBA hook", 'block return in quick inet proto tcp from 10.253.0.2 to 1.1.1.1 port 443\n', allow, "tcp=1 dns-udp=1", "tcp=0 dns-udp=1"),
+            ("host default deny", "", "", "tcp=0 dns-udp=0", "tcp=0 dns-udp=0"),
+        ]
+        try:
+            for name, extra, passes, host_expected, app_expected in cases:
+                with self.subTest(policy=name):
+                    load(extra, passes)
+                    before_rules = host_rules()
+                    host = subprocess.run([str(probe)], capture_output=True, text=True, timeout=8)
+                    self.assertEqual(host.stdout.strip(), host_expected)
+                    self.assertEqual(self.cli("run", "--user", "nobody", self.id).stdout.strip(), app_expected)
+                    self.assertEqual(host_rules(), before_rules)
+                    self.assertNotIn("10.253.0.2", subprocess.check_output(["pfctl", "-ss"], text=True))
+                    for selector in ("-sr", "-sn", "-sTables"):
+                        anchor = "fba/fba_" + self.id.removeprefix("org.r-freebsd.")
+                        self.assertEqual(subprocess.check_output(["pfctl", "-a", anchor, selector]), b"")
+                    self.assertEqual(unrelated, ssh_states())
+            for name, passes, hook in [
+                ("floating states", 'pass all keep state label "fba-policy-test-only"\n', base_filter),
+                ("legacy quick hook", allow, 'block all\nanchor "fba/*" quick\n'),
+                ("nested floating states", 'anchor "host-floating" {\npass all keep state\n}\n', base_filter),
+            ]:
+                with self.subTest(refused=name):
+                    load(passes=passes, hook=hook)
+                    rules = subprocess.check_output(["pfctl", "-a", "*", "-sr"])
+                    self.cli("run", "--user", "nobody", self.id, success=False)
+                    self.assertEqual(subprocess.check_output(["pfctl", "-a", "*", "-sr"]), rules)
+                    self.assertEqual(unrelated, ssh_states())
+            with self.subTest(refused="existing state in the reserved address lease"):
+                import socket
+                load()
+                subprocess.run(["ifconfig", "lo0", "inet", "10.253.0.2/32", "alias"], check=True)
+                canary = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                try:
+                    canary.bind(("10.253.0.2", 0))
+                    canary.sendto(b"fba-policy-state-canary", ("1.1.1.1", 9))
+                finally:
+                    canary.close()
+                    subprocess.run(["ifconfig", "lo0", "inet", "10.253.0.2", "-alias"], check=True)
+                try:
+                    def reserved_states():
+                        return sorted(line for line in subprocess.check_output(["pfctl", "-ss"]).splitlines()
+                                      if b"10.253.0.2:" in line)
+                    states = reserved_states()
+                    self.assertTrue(states)
+                    result = self.cli("run", "--user", "nobody", self.id, success=False)
+                    self.assertIn("no stale FBA states", result.stderr)
+                    self.assertEqual(reserved_states(), states)
+                    self.assertEqual(unrelated, ssh_states())
+                finally:
+                    subprocess.run(["pfctl", "-k", "10.253.0.2"], check=True, capture_output=True)
+            with self.subTest(refused="PF skip on the owned interface"):
+                pair = subprocess.check_output(["ifconfig", "epair", "create"], text=True).strip()
+                subprocess.run(["ifconfig", pair, "destroy"], check=True)
+                policy.write_text("set skip on " + pair + "\n" + prefix + base_filter + allow)
+                subprocess.run(["pfctl", "-f", str(policy)], check=True, capture_output=True)
+                self.assertIn("must not be skipped", self.cli("run", "--user", "nobody", self.id, success=False).stderr)
+                self.assertEqual(unrelated, ssh_states())
+        finally:
+            load()
+        self.assertEqual(subprocess.check_output(["pfctl", "-sr"], text=True), baseline)
+        self.assertEqual(before, [subprocess.check_output(command) for command in snapshots])
+        self.assertEqual(disk_policy, pfconf.read_bytes() if pfconf.exists() else None)
         self.cli("uninstall", self.id)
 
     @unittest.skipUnless(PRIVILEGED, "requires disposable FreeBSD VM and FBA_TEST_PRIVILEGED=1")

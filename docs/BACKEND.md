@@ -66,9 +66,11 @@ Launching an app never reloads root PF rules, enables PF/forwarding, edits
 `/etc/pf.conf`, or adds host AppJail firewall hooks. Only FBA's owned child anchor
 and per-run states are changed. Existing root rules, unrelated anchors, tables,
 states and forwarding policy remain intact. Internet still requires the existing
-administrator-provisioned `fba/*` hooks and forwarding; without them it refuses
-launch. This backend does not bypass a host firewall denial or remove that
-provisioning requirement.
+administrator-provisioned non-quick `fba/*` hook, root default deny, interface-bound
+passes and forwarding. Legacy quick hooks/floating states and other unsupported
+policies fail closed. FBA adds no pass rules, so the host alone authorizes traffic.
+It never silently migrates an existing policy; see NETWORK.md and
+[FIREWALL-VALIDATION.md](FIREWALL-VALIDATION.md).
 
 ## Recovery and qualification
 

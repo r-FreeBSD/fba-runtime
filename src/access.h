@@ -36,6 +36,75 @@ capture_command(char *const argv[], char *out, size_t size)
 	return ok;
 }
 
+/* Inspect canonical pfctl output, never edit or reinterpret the host policy. */
+static bool
+host_filter_compatible(char *rules)
+{
+	bool hook = false, default_deny = false;
+	char *line, *cursor = rules;
+	while ((line = strsep(&cursor, "\n")) != NULL) {
+		bool root = *line && !isspace((unsigned char)*line);
+		while (isspace((unsigned char)*line)) line++;
+		if (root && (!strcmp(line, "block drop all") || !strcmp(line, "block return all"))) default_deny = true;
+		if (root && !strcmp(line, "anchor \"fba/*\" all {")) {
+			if (!default_deny) return false;
+			hook = true;
+		} else if (!hook && !strncmp(line, "anchor ", 7)) return false;
+		bool quoted = false, escaped = false;
+		for (char *p = line; *p; p++) {
+			char c = *p;
+			if (c == '"' && !escaped) { quoted = !quoted; *p = ' '; }
+			else if (quoted) *p = ' ';
+			escaped = quoted && c == '\\' && !escaped;
+		}
+		if (quoted || strstr(line, " user ") || strstr(line, " group ")) return false;
+		if (!strncmp(line, "pass ", 5)) {
+			char *options = strstr(line, "keep state ("), *end, *option;
+			if (!hook || !options || !(end = strchr(options, ')'))) return false;
+			*end = '\0';
+			options += strlen("keep state (");
+			bool bound = false;
+			while ((option = strsep(&options, ",")) != NULL) {
+				while (isspace((unsigned char)*option)) option++;
+				end = option + strlen(option);
+				while (end > option && isspace((unsigned char)end[-1])) *--end = '\0';
+				if (!strcmp(option, "if-bound")) bound = true;
+			}
+			if (!bound) return false;
+		}
+	}
+	return hook && default_deny;
+}
+
+static bool
+reserved_state_exists(const char *states)
+{
+	const char *p = states;
+	while ((p = strstr(p, FBA_GUEST)) != NULL) {
+		char end = p[strlen(FBA_GUEST)];
+		if ((p == states || (!isdigit((unsigned char)p[-1]) && p[-1] != '.')) &&
+			!isdigit((unsigned char)end) && end != '.') return true;
+		p += strlen(FBA_GUEST);
+	}
+	return false;
+}
+
+static bool
+host_policy_compatible(void)
+{
+	char output[65536];
+	char *filter[] = { "/sbin/pfctl", "-a", "*", "-sr", NULL };
+	char *nat[] = { "/sbin/pfctl", "-a", "*", "-sn", NULL };
+	char *states[] = { "/sbin/pfctl", "-ss", NULL };
+	if (!capture_command(filter, output, sizeof(output)) || !host_filter_compatible(output) ||
+		!capture_command(nat, output, sizeof(output)) || strstr(output, " pass ") ||
+		!capture_command(states, output, sizeof(output)) || reserved_state_exists(output)) {
+		fprintf(stderr, "Host PF policy requires default deny, the non-quick fba/* hook before passes, interface-bound states, no user/group or translation-pass rules, and no stale FBA states; see NETWORK.md\n");
+		return false;
+	}
+	return true;
+}
+
 static bool
 network_preflight(AppNetwork *net, const char *jailname)
 {
@@ -49,14 +118,14 @@ network_preflight(AppNetwork *net, const char *jailname)
 	    forwarding != 1 || !capture_command(status, output, sizeof(output)) ||
 	    strncmp(output, "Status: Enabled", 15) != 0 ||
 	    !capture_command(filter, output, sizeof(output)) ||
-	    strstr(output, "anchor \"fba/*\" quick all\n") == NULL ||
+	    strstr(output, "anchor \"fba/*\" all\n") == NULL ||
 	    !capture_command(nat, output, sizeof(output)) ||
 	    strstr(output, "nat-anchor \"fba/*\" all\n") == NULL) {
 		fprintf(stderr, "Internet permission requires enabled PF, forwarding, and administrator-installed fba/* hooks; see NETWORK.md\n");
 		return false;
 	}
 	snprintf(net->anchor, sizeof(net->anchor), "fba/%s", jailname);
-	/* A per-run label keeps state cleanup separate from unrelated host rules. */
+	/* Unpredictable tags classify only this run's traffic. */
 	unsigned long long nonce[2];
 	arc4random_buf(nonce, sizeof(nonce));
 	snprintf(net->label, sizeof(net->label), "fba_%016llx%016llx", nonce[0], nonce[1]);
@@ -73,11 +142,14 @@ network_preflight(AppNetwork *net, const char *jailname)
 	}
 	char *existing[] = { "/sbin/pfctl", "-a", net->anchor, "-sr", NULL };
 	char *existing_nat[] = { "/sbin/pfctl", "-a", net->anchor, "-sn", NULL };
+	char *existing_tables[] = { "/sbin/pfctl", "-a", net->anchor, "-sTables", NULL };
 	if (present && (!capture_command(existing, output, sizeof(output)) || output[0] ||
-		!capture_command(existing_nat, output, sizeof(output)) || output[0])) {
+		!capture_command(existing_nat, output, sizeof(output)) || output[0] ||
+		!capture_command(existing_tables, output, sizeof(output)) || output[0])) {
 		fprintf(stderr, "An FBA network anchor is already occupied; administrator recovery required\n");
 		return false;
 	}
+	if (!host_policy_compatible()) return false;
 	char *reserved_route[] = { "/sbin/route", "-n", "get", FBA_GUEST, NULL };
 	if (!capture_command(reserved_route, output, sizeof(output)) ||
 		strstr(output, "destination: 0.0.0.0\n") == NULL) {
@@ -155,6 +227,13 @@ network_start(AppNetwork *net, const char *root)
 	strlcpy(net->guest, output, sizeof(net->guest));
 	net->guest[strlen(net->guest) - 1] = 'b';
 
+	char *interfaces[] = { "/sbin/pfctl", "-i", net->host, "-s", "Interfaces", "-v", NULL };
+	if (!capture_command(interfaces, output, sizeof(output)) ||
+		strncmp(output, net->host, strlen(net->host)) || strstr(output, "skip")) {
+		fprintf(stderr, "PF filtering must not be skipped on the FBA interface\n");
+		return false;
+	}
+
 	char rules_path[] = "/tmp/fba-network-XXXXXX";
 	int fd = mkstemp(rules_path);
 	if (fd == -1)
@@ -165,16 +244,17 @@ network_start(AppNetwork *net, const char *root)
 		unlink(rules_path);
 		return false;
 	}
-	/* The quick parent hook makes this deny effective even with host pass rules. */
+	/* Match tags classify permissions; only the host's rules may pass/create states. */
 	fprintf(rules,
+	    "table <fba_private> const { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/3 }\n"
 	    "nat on %s inet from " FBA_GUEST " to any -> (%s)\n"
-	    "pass in quick on %s inet proto { tcp udp } from " FBA_GUEST " to %s port 53 keep state label \"%s\"\n"
-	    "block drop in quick on %s inet to { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/3 }\n"
-	    "block drop in quick on %s inet to self\n"
-	    "pass in quick on %s inet proto { tcp udp } from " FBA_GUEST " to any keep state label \"%s\"\n"
-	    "block drop quick on %s all\n",
-	    external, external, net->host, net->dns, net->label, net->host,
-	    net->host, net->host, net->label, net->host);
+	    "match in on %s inet proto { tcp udp } from " FBA_GUEST " to ! <fba_private> tag %s\n"
+	    "match in on %s to self tag %s_deny\n"
+	    "match in on %s inet proto { tcp udp } from " FBA_GUEST " to %s port 53 tag %s\n"
+	    "block drop in quick on %s all ! tagged %s\n"
+	    "block drop out quick on %s all\n",
+	    external, external, net->host, net->label, net->host, net->label,
+	    net->host, net->dns, net->label, net->host, net->label, net->host);
 	bool written = !ferror(rules);
 	if (fclose(rules) != 0)
 		written = false;
@@ -275,14 +355,21 @@ network_stop(AppNetwork *net)
 		ok = run_command(destroy[0], destroy, NULL) == 0;
 	}
 	if (net->rules) {
-		char *kill[] = { "/sbin/pfctl", "-k", "label", "-k", net->label, NULL };
+		/* The subnet is exclusively leased to this run; preflight refuses pre-existing states. */
+		char *kill[] = { "/sbin/pfctl", "-k", FBA_GUEST, NULL };
+		char *reply[] = { "/sbin/pfctl", "-k", "0.0.0.0/0", "-k", FBA_GUEST, NULL };
+		char *translated[] = { "/sbin/pfctl", "-k", "nat", "-k", FBA_GUEST, NULL };
 		char *filter[] = { "/sbin/pfctl", "-a", net->anchor, "-F", "rules", NULL };
 		char *nat[] = { "/sbin/pfctl", "-a", net->anchor, "-F", "nat", NULL };
-		if (run_command(kill[0], kill, NULL) != 0)
-			ok = false;
+		char *tables[] = { "/sbin/pfctl", "-a", net->anchor, "-F", "Tables", NULL };
+		if (run_command(kill[0], kill, NULL) != 0) ok = false;
+		if (run_command(reply[0], reply, NULL) != 0) ok = false;
+		if (run_command(translated[0], translated, NULL) != 0) ok = false;
 		if (run_command(filter[0], filter, NULL) != 0)
 			ok = false;
 		if (run_command(nat[0], nat, NULL) != 0)
+			ok = false;
+		if (run_command(tables[0], tables, NULL) != 0)
 			ok = false;
 	}
 	return ok;
