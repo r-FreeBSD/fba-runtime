@@ -1,7 +1,7 @@
 # FreeBSD App (FBA) Runtime
 
-FBA installs self-contained FreeBSD application bundles and launches their
-applications as ordinary users in per-app jails. Its goal is a BSD application
+FBA builds application source into self-contained `.fba` bundles and launches
+their applications as ordinary users in FreeBSD jails. Its goal is a BSD application
 distribution and sandboxing system with trusted packages, managed runtimes,
 permissions, updates, rollback, and desktop integration.
 
@@ -9,6 +9,25 @@ This project is independent of the FreeBSD Project. The current implementation
 is an **experimental CLI runtime**, not a finished desktop distribution system.
 Linux Flatpak files are not compatible with FBA. FreeBSD packages remain the
 source of the host runtime's dependencies and can supply an app image's files.
+
+## Build your first app
+
+The [Hello World UI walkthrough](examples/hello-ui/README.md) demonstrates the
+complete source-to-window workflow with a Rust/egui app:
+
+```sh
+# As your ordinary build account, from the repository root:
+fba build examples/hello-ui/fba.json
+# As administrator, for this local development example:
+fba install --allow-unsigned examples/hello-ui/dist/org.r-freebsd.HelloUI.fba
+# Back in your ordinary X11 desktop account:
+fba run org.r-freebsd.HelloUI
+```
+
+The sample includes its source, locked Rust dependencies, build recipe, bundled
+runtime library list, license notices, and a saved greeting counter. The build
+recipe can also invoke a C/C++ or other native compiler through an argument
+array. Compilation and GUI execution refuse root privileges.
 
 ## Status
 
@@ -19,9 +38,13 @@ cleanup on cancellation. See [validation evidence](docs/VALIDATION.md) for the
 exact checks and limits, and [completion gates](docs/PROJECT_NOTES.md) for the
 work remaining before a release can claim the full application platform.
 
+GUI bundles can request a dedicated nested X11 display, using an ordinary-user
+frontend and native authorization. This is an experimental software-rendered
+path, not desktop-portal or physical-GPU qualification.
+
 Network-enabled applications currently **cannot launch**. FBA refuses those
 requests without changing PF, interfaces, routes, or IP forwarding. Desktop
-portals, graphics/audio device access, repository discovery/downloads, shared
+portals, GPU/audio device access, repository discovery/downloads, shared
 runtime management, and resource quotas are not implemented. Use disposable
 VMs and trusted test applications; this is not a production isolation claim.
 FreeBSD is the initial target; other BSDs require separate backends or validation.
@@ -31,16 +54,20 @@ FreeBSD is the initial target; other BSDs require separate backends or validatio
 On FreeBSD:
 
 ```sh
-pkg install libucl doas
+pkg install libucl doas python3 xephyr socat xauth
 make
 # Run the install step as administrator, or stage it with DESTDIR.
 make install
 ```
 
-The default prefix is `/usr/local`; `PREFIX`, `LOCALBASE`, and `DESTDIR` are
-supported. Compile for the intended prefix before installing. The runtime links
-against `libucl` from ports and `libarchive`, `libcrypto`, and `libjail` from the
-base system. Build and staging do not change firewall or authorization policy.
+The Python SDK and graphical frontend use the native `python3` command.
+Compilers are build-host tools; the example uses the `rust` package.
+
+The demonstrated installation uses `PREFIX=LOCALBASE=/usr/local`. `DESTDIR`
+staging is verified; custom runtime prefixes are not yet qualified. The runtime links
+against `libucl`, `libarchive`, `libcrypto`, and `libjail`. `libarchive` can come
+from base or ports; native package metadata records the library provider
+actually selected by the build. Build and staging do not change firewall or authorization policy.
 Install executables only into directories controlled by root.
 `make package` creates an experimental native package in `dist/`, recording the
 installed libucl and doas dependency versions. Its file ownership is explicitly
@@ -101,6 +128,10 @@ the active image unchanged. Older revision directories are retained until
 uninstall; automatic garbage collection and power-loss durability are release
 gates. Version strings are labels, not a semantic-version ordering policy.
 
+GUI support also exposes a per-run authenticated Unix socket proxy and the fixed
+null, zero, random, and urandom devices. The app does not receive the host
+desktop socket, session cookie, session bus, or GPU devices.
+
 Each user receives a separate writable home at `/.fba-state` inside the jail.
 Its backing directory is `/var/db/fba/data/<uid>/<app-id>`, with mode 0700 and
 that user's ownership. Runtime-controlled parent directories keep privileged
@@ -133,10 +164,10 @@ ABIs, broader publisher namespaces, and patch-level compatibility remain gates.
 ## Development
 
 ```sh
-pkg install python314
-make test PYTHON=python3.14
+pkg install python3
+make test
 # Only inside a disposable FreeBSD VM, after make install:
-FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 make test PYTHON=python3.14
+FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 make test
 ```
 
 See [tests](tests/README.md), [AGENTS.md](AGENTS.md), and the

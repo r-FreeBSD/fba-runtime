@@ -12,7 +12,8 @@ FreeBSD is the first backend; GhostBSD needs separate desktop validation.
 NetBSD and OpenBSD need their own isolation implementations. A family name does
 not establish compatible jail, graphics, authorization, or packaging APIs.
 
-The current useful milestone is a trusted local CLI bundle lifecycle. Users are
+The current useful milestone is a source-to-FBA SDK, trusted local bundle
+lifecycle, and a native Rust Hello World UI demonstration. Users are
 app authors, administrators provisioning images and publisher keys, and ordinary
 accounts running installed apps. Inputs are untrusted archives, manifests,
 signatures, arguments, and caller environments. Protect host files, credentials,
@@ -43,12 +44,13 @@ bundles, scoped permissions, app data, lifecycle, and desktop mediation.
 | Narrow ordinary-user authorization | Native doas helper tested with a temporary test-only nopass policy, denial without policy, spoofed identity and extra-argument rejection |
 | Interrupted operations | Snapshot replacement, invalid update, concurrent-operation denial, SIGTERM teardown tested; add deterministic interruption injection and power-loss testing |
 | Package trust and distribution | Local public-key trust implemented; signed catalogs, HTTPS transport, freshness/rollback protection, key rotation/revocation and publisher namespace policy remain |
-| Managed runtimes and SDK | Define ABI/support policy, broaden IDs, build runtime images from native packages, preserve provenance, pin versions, share immutable runtime storage, handle dependencies and garbage collection |
+| Build SDK and sample | `fba build` orchestrates a native compiler, bundles ELF dependencies and notices, validates output; locked Rust/egui Hello World sample includes a persistent greeting counter |
+| Managed runtimes | Define ABI/support policy, broaden IDs, share immutable runtime storage, handle dependencies and garbage collection |
 | Host networking | Replace former global PF setup with an administrator-provisioned scoped backend; validate DNS, IPv4/IPv6, private-network policy, concurrent apps and cleanup without replacing host rules |
 | Per-user storage | Private persistent home implemented; add quotas, backup/export and explicit data removal; test app schema migrations and rollback compatibility |
 | Resource isolation | Add supported process/memory/CPU/storage limits and adversarial tests; shared kernel and same host UID remain part of the threat model |
-| Desktop launch and metadata | Add .desktop/AppStream integration, icons, MIME handling and an ordinary-user frontend using a scoped helper |
-| Portals and session transport | Explicit file chooser/document grants, filtered D-Bus, clipboard/notification handling, Wayland/X11 transport; never expose the entire session bus or unrestricted X socket as a sandbox claim |
+| Desktop launch and metadata | Ordinary-user nested X11 frontend implemented; native Hello World demo captured in FreeBSD software X session. .desktop/AppStream integration, icons and MIME handling remain |
+| Portals and session transport | Private authenticated per-app X11 proxy implemented without the host session cookie/socket; standard file/dialog portals, filtered D-Bus, clipboard/notifications and Wayland remain |
 | Devices and media | Explicit audio, GPU, camera, printing and input grants; per-device devfs policy and target hardware acceptance |
 | Native host package | Native VM: ordinary-user build/package creation, root-owned package files, pkg install/use/delete; retain host package upgrade, policy preservation, supported-version matrix, and signed release provenance as gates |
 | Supported BSD desktops | Test FreeBSD desktop sessions and GhostBSD independently; other BSDs need separate backend work |

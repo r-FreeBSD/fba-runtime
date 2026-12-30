@@ -7,8 +7,6 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/fba-package.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 mkdir -p "$work/root" dist
 make install DESTDIR="$work/root" PREFIX="$PREFIX"
-ucl_version=$(pkg query '%v' libucl)
-doas_version=$(pkg query '%v' doas)
 abi=$(pkg config ABI)
 cat > "$work/manifest" <<MANIFEST
 name: "fba-runtime"
@@ -23,16 +21,25 @@ abi: "$abi"
 licenselogic: "single"
 licenses: ["MIT"]
 deps: {
-  libucl: { origin: "textproc/libucl", version: "$ucl_version" },
-  doas: { origin: "security/doas", version: "$doas_version" }
-}
 MANIFEST
+for dependency in libucl doas python3 xephyr socat xauth; do
+    pkg query '  "%n": { origin: "%o", version: "%v" },' "$dependency" >> "$work/manifest"
+done
+printf '}\n' >> "$work/manifest"
 cat > "$work/plist" <<'PLIST'
 @(root,wheel,0555) bin/fba
 @(root,wheel,0555) libexec/fba-run-helper
+@(root,wheel,0444) libexec/fba-build.py
+@(root,wheel,0444) libexec/fba-gui.py
 @(root,wheel,0444) share/doc/fba-runtime/README.md
 @(root,wheel,0444) share/doc/fba-runtime/BUNDLES.md
+@(root,wheel,0444) share/doc/fba-runtime/HELLO-UI.md
 @(root,wheel,0444) share/licenses/fba-runtime/LICENSE
 @(root,wheel,0444) share/examples/fba-runtime/doas.conf.sample
 PLIST
+find examples/hello-ui -type d \( -name target -o -name dist \) -prune -o -type f -print |
+while IFS= read -r source; do
+    relative=${source#examples/hello-ui/}
+    printf '@(root,wheel,0444) share/examples/fba-runtime/hello-ui/%s\n' "$relative" >> "$work/plist"
+done
 pkg create -M "$work/manifest" -p "$work/plist" -r "$work/root" -o dist

@@ -1,6 +1,7 @@
 """Public CLI regressions; privileged cases require an explicit disposable-VM opt-in."""
 import copy
 import io
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -131,6 +132,39 @@ class RuntimeTests(unittest.TestCase):
         empty = self.work / "empty"
         empty.touch()
         self.cli("info", empty, success=False)
+
+    @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_SDK") == "1",
+                         "requires installed SDK and ordinary-user compiler execution")
+    def test_sdk_compiles_c_and_keeps_previous_output_when_compilation_fails(self):
+        user = pwd.getpwnam("nobody")
+        self.work.chmod(0o755)
+        os.chown(self.work, user.pw_uid, user.pw_gid)
+        source = self.work / "hello.c"
+        source.write_text('int main(void) { return 0; }\n')
+        (self.work / "LICENSE").write_text("Synthetic SDK test fixture\n")
+        recipe = self.work / "fba.json"
+        recipe.write_text(json.dumps({"app": {key: value for key, value in self.manifest.items()
+                                              if key not in ("format", "format_version", "runtime")},
+                                     "build": {"command": ["cc", "hello.c", "-o", "hello"],
+                                               "binary": "hello", "resources": [
+                                                   {"source": "LICENSE", "target": "LICENSE"}]}}))
+        command = "/usr/local/bin/fba build " + shlex.quote(str(recipe))
+        result = subprocess.run(["su", "-m", "nobody", "-c", command], capture_output=True,
+                                text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        output = self.work / "dist" / (self.id + ".fba")
+        original = hashlib.sha256(output.read_bytes()).hexdigest()
+        self.assertIn(self.id, self.cli("info", output).stdout)
+        with tarfile.open(output) as archive:
+            self.assertIn("libexec/ld-elf.so.1", archive.getnames())
+            self.assertIn("runtime-packages.json", archive.getnames())
+            self.assertTrue(archive.extractfile("app/probe").read().startswith(b"\x7fELF"))
+        source.write_text("#error intentional compilation failure\n")
+        result = subprocess.run(["su", "-m", "nobody", "-c", command], capture_output=True,
+                                text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(original, hashlib.sha256(output.read_bytes()).hexdigest())
+        self.cli("build", recipe, success=False)
 
     @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_AUTH_HELPER") == "1",
                          "requires installed helper and disposable-VM doas test policy")
@@ -272,10 +306,12 @@ class RuntimeTests(unittest.TestCase):
         self.manifest["version"] = "2"
         updated = self.bundle(name="v2.fba", probe=probe.read_bytes())
         self.cli("update", "--allow-unsigned", updated)
-        self.assertIn("2", self.cli("list").stdout)
+        row = next(line.split() for line in self.cli("list").stdout.splitlines() if line.split()[0] == self.id)
+        self.assertEqual(row[1], "2")
         self.assertIn("state=2", self.cli("run", "--user", account, self.id).stdout)
         self.cli("rollback", self.id)
-        self.assertIn("1", self.cli("list").stdout)
+        row = next(line.split() for line in self.cli("list").stdout.splitlines() if line.split()[0] == self.id)
+        self.assertEqual(row[1], "1")
         self.cli("rollback", self.id)
         self.cli("run", "--user", account, self.id)
         corrupt = self.work / "bad.fba"

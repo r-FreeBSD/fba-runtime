@@ -1,5 +1,22 @@
 # Building a bundle
 
+Use `fba build <recipe.json>` to compile trusted source and assemble an image.
+The [Hello World UI recipe](../examples/hello-ui/fba.json) is a complete example.
+A recipe has an `app` manifest and a `build` object with an argument-array
+`command`, output `binary`, optional native `libraries` loaded through dlopen,
+and `resources` mapping source files to image-relative targets. The SDK runs
+on the target FreeBSD host as an ordinary user, collects ELF dependencies and
+notices, records library hashes in `runtime-packages.json`, and validates the
+archive before atomically replacing the output. A failed compile leaves the
+previous output intact. `--output` selects another destination.
+
+The initial SDK supports native ELF applications and FreeBSD package-managed
+libraries in the base and `/usr/local` runtime prefixes. It does not infer
+plugins or runtime data from dlopen calls; declare those in the recipe. Rust
+projects use their locked Cargo metadata. Missing notices require reviewed,
+pinned upstream license files supplied through `build.resources`. The example
+shows this explicitly. Building does not install the app or enroll trust keys.
+
 An FBA v1 bundle is a tar archive, optionally gzip-compressed. It contains its
 own application, loader, libraries, data, license notices, and root
 `manifest.json`. Dependencies must exist inside the image; host libraries are
@@ -39,7 +56,7 @@ Release and architecture must match `uname -r` and `uname -m` exactly.
 
 Only regular files, directories, and symlinks that stay within the jail's path
 namespace are supported. Hard links, devices, FIFOs, duplicate normalized paths,
-parent traversal, symlink ancestors, and the reserved `.fba-state` mountpoint
+parent traversal, symlink ancestors, and reserved root `.fba-*` paths
 are rejected. Command and license files are required. Limits are 64 KiB for the
 manifest, 100,000 entries, and 1 GiB each for compressed bundle bytes and total
 declared entry sizes. Archive ownership is replaced with root ownership; setuid,
@@ -50,8 +67,12 @@ JSON string fields must not contain control characters or embedded NULs.
 Duplicate keys are rejected and UCL include macros are disabled. The existing
 libucl parser also accepts its configuration syntax; authors should emit JSON
 for interoperability. Network permission must be an explicit boolean, but a
-true value currently prevents launch. Host filesystem grants and devices other
-than the inherited terminal are unsupported.
+true value currently prevents launch. Host filesystem grants remain unsupported. `inherited-terminal` and
+`nested-x11` are the accepted device permissions. `nested-x11` requires the
+ordinary-user graphical launcher, which provisions a dedicated display proxy,
+private display authority, and only null/zero/random device nodes. The SDK adds
+an image `/tmp/.X11-unix` symlink to the runtime's reserved `/.fba-x11` path.
+There is no host desktop cookie, session bus, unrestricted X socket, or GPU grant.
 
 From the directory containing `image/`, bundle it without privileges:
 
