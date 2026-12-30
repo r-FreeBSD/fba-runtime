@@ -153,14 +153,9 @@ also preserves data. Back it up before an explicit administrator removal.
 The relative documentation links below refer to a source checkout. Installed
 runtime documentation is under `/usr/local/share/doc/fba-runtime/`.
 
-## What the demonstration establishes
+## Scope and limitations
 
-The source, `.fba`, installed image, live process UID/jail, interactive window,
-and persisted counter can all be inspected. [Desktop validation](../../docs/DESKTOP-VALIDATION.md)
-records native Wayland, read-only consent/cancellation, filtered D-Bus, emulated
-OSS playback/microphone denial and Orca checks. Earlier
-[initial UI](../../docs/HELLO-UI-VALIDATION.md) and
-[internet/GPU](../../docs/ACCESS-VALIDATION.md) evidence describes older versions.
+The sample illustrates desktop permissions, per-user state and isolated Wayland.
 
 These file choosers are FBA-specific brokers, not the full XDG portal suite.
 Physical GPU acceleration/camera capture, a native host Wayland session, broader

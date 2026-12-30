@@ -5,11 +5,6 @@ a host file dialog names the requesting app; you choose the folder and a **new
 filename**, then press **Save new file**. Cancel creates no file. The app never
 receives your folder or its path, and cannot browse other files there.
 
-![Host Save As dialog for the offline Hello World demonstration](images/save-as-dialog.png)
-
-Actual FreeBSD 15.1 amd64 capture with runtime 0.4.4 and ordinary UID 1001.
-The demonstration uses the separate test ID `org.r-freebsd.SaveDemo`.
-
 This first version accepts files up to **64 MiB** and creates new files only.
 Choose a folder you own which other users cannot write, such as your Pictures
 folder. Folders or inherited file permissions with nontrivial extended ACLs are
@@ -145,5 +140,4 @@ The jail test uses an ordinary-user test broker and a static C client inside
 the real FBA jail. It checks save permission, revocation on update, restoration
 on rollback, hidden host folders, output ownership and resource cleanup. Only
 the graphical endpoint is stubbed for this protocol test. No PF fixture or
-forwarding changes are required. See [native qualification](SAVE-AS-VALIDATION.md)
-for the actually observed build, tests and graphical workflow.
+forwarding changes are required.

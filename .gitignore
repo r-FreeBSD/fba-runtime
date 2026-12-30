@@ -26,3 +26,9 @@ __pycache__/
 
 # Native Rust desktop boundary probe
 /tests/desktop-probe/target/
+
+# Private engineering evidence (store outside the public repository)
+/docs/evidence/
+/docs/*VALIDATION.md
+/docs/PR*-REVIEW.md
+/docs/images/

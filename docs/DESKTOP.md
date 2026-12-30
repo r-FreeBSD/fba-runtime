@@ -113,6 +113,4 @@ it to unrestricted AT-SPI calls or `--talk=*` to resolve toolkit issues.
 
 The sample enables AccessKit, supplies named controls and a named window, announces
 status with polite live regions, supports keyboard focus/activation and 100–200%
-scaling with scrolling. The checked combination is eframe/egui 0.34, FreeBSD
-15.1, AT-SPI and Orca 47.5. See [validation](DESKTOP-VALIDATION.md) for evidence
-and remaining toolkit/platform limitations.
+scaling with scrolling. Broader toolkit and assistive-technology support remains a release gate.

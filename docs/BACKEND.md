@@ -69,8 +69,7 @@ states and forwarding policy remain intact. Internet still requires the existing
 administrator-provisioned non-quick `fba/*` hook, root default deny, interface-bound
 passes and forwarding. Legacy quick hooks/floating states and other unsupported
 policies fail closed. FBA adds no pass rules, so the host alone authorizes traffic.
-It never silently migrates an existing policy; see NETWORK.md and
-[FIREWALL-VALIDATION.md](FIREWALL-VALIDATION.md).
+It never silently migrates an existing policy; see [NETWORK.md](NETWORK.md).
 
 ## Recovery and qualification
 
@@ -90,6 +89,5 @@ installed image, publisher keys and `/var/db/fba/data` app data. Never use a
 global AppJail cleanup, recursive deletion of mounted trees, or global PF flush
 to recover an FBA app.
 
-See [backend validation](BACKEND-VALIDATION.md) for the exact tests and
-[SECURITY.md](SECURITY.md) for the remaining security gates. AppJail is a trusted
+See [SECURITY.md](SECURITY.md) for the remaining security gates. AppJail is a trusted
 root dependency; this integration does not establish production sandbox security.

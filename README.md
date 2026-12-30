@@ -14,14 +14,8 @@ source of the host runtime's dependencies and can supply an app image's files.
 
 The [plain-language getting started guide](docs/GETTING-STARTED.md) walks through
 setup, an offline first app, choosing a language, everyday commands and
-permissions, with screenshots. Start with a console sample if the host has not
+permissions. Start with a console sample if the host has not
 been prepared for graphical or internet-enabled apps.
-
-![Hello World FBA on FreeBSD, showing saved greetings, isolated Wayland and software graphics](docs/images/hello-world.png)
-
-Recorded Hello World UI demo: FreeBSD 15.1 amd64, runtime 0.4.1, ordinary UID
-1001, software graphics and separately approved HTTPS access. This shows the
-existing UI; current install/staging results are recorded separately.
 
 ## Build your first app
 
@@ -44,28 +38,19 @@ array. Compilation and GUI execution refuse root privileges.
 
 ## Status
 
-The core workflow has been built and exercised in a disposable **FreeBSD
-15.1-RELEASE amd64** VM. It includes Ed25519 bundle verification, publisher-pinned
-updates, rollback, ordinary-user jail launch, persistent per-user app data, and
-cleanup on cancellation. See [AppJail backend validation](docs/BACKEND-VALIDATION.md),
-[internet/GPU validation](docs/ACCESS-VALIDATION.md) and
-[initial runtime validation](docs/VALIDATION.md) for the
-exact checks and limits, and [completion gates](docs/PROJECT_NOTES.md) for the
-work remaining before a release can claim the full application platform.
+The core workflow targets FreeBSD amd64. It includes Ed25519 bundle verification, publisher-pinned updates, rollback, ordinary-user jail launch, persistent per-user app data, and cleanup on cancellation. See the [completion gates](docs/PROJECT_NOTES.md) for remaining work.
 
 GUI bundles can use an isolated Wayland compositor, read-only opening,
 user-approved Save As, filtered notification and accessibility buses, and explicit GPU/audio/camera
 permissions. The Hello World UI demonstrates file consent, HTTPS, audio output,
 accessible controls and live status announcements. Legacy nested X11 remains
-available for older bundles. See [desktop permissions](docs/DESKTOP.md) and
-[native desktop validation](docs/DESKTOP-VALIDATION.md) for the tested boundaries.
+available for older bundles. See [desktop permissions](docs/DESKTOP.md) for the capability boundaries.
 
 Internet-enabled apps use administrator-provisioned PF hooks and isolated VNETs.
 FBA adds restrictions without pass rules; host rules alone authorize traffic.
 Launch preserves unrelated rules, tables, states and forwarding policy. Unsupported
 PF configurations fail closed, including the old quick-hook/floating-state setup.
-See [network/device provisioning](docs/NETWORK.md) and the
-[host-policy regression evidence](docs/FIREWALL-VALIDATION.md).
+See [network/device provisioning](docs/NETWORK.md).
 
 This remains experimental: full standard desktop portals, physical GPU/camera
 qualification, resource quotas and independent security review are release gates.
@@ -84,11 +69,6 @@ filename. The app cannot browse that folder or overwrite existing files.
 Read the [Save As walkthrough and app integration guide](docs/SAVE-AS.md).
 Saving works offline and does not change host firewall rules.
 
-![Native FreeBSD Save As dialog naming the requesting FBA and letting the user choose a new file](docs/images/save-as-dialog.png)
-
-Actual runtime 0.4.4 dialog on FreeBSD 15.1 amd64, invoked by the ordinary-user
-Hello World sample under the separate offline test ID `org.r-freebsd.SaveDemo`.
-
 ## More language examples
 
 The repository includes complete console samples with source, compiler commands,
@@ -102,14 +82,7 @@ FBA recipes and step-by-step instructions:
 All default to network off, no host-filesystem grants and no device grants.
 The [language guide](examples/languages/README.md) explains output, persistent
 state, permission updates and native testing. The Rust/egui Hello World remains
-the graphical example. See [language validation](docs/LANGUAGE-VALIDATION.md)
-for demonstrated versions and limits.
-
-![Native Zig, Go, Java and Objective-C FBA console demonstration](docs/images/native-language-demo.png)
-
-Fresh FreeBSD 15.1 amd64 demonstration with runtime 0.4.3: each app runs as
-ordinary UID 1001 in its own jail, with internet off and its own launch counter.
-See the [screenshot sources](docs/images/README.md) for capture details.
+the graphical example.
 
 ## Build your app with GitHub Actions
 
@@ -132,8 +105,7 @@ make install
 The Python SDK and graphical frontend use the native `python3` command.
 Compilers are build-host tools; the example uses the `rust` package.
 
-The demonstrated installation uses `PREFIX=LOCALBASE=/usr/local`. `DESTDIR`
-staging is verified; custom runtime prefixes are not yet qualified. The runtime links
+The installation uses `PREFIX=LOCALBASE=/usr/local`. Use `DESTDIR` for staging; custom runtime prefixes are not supported as a release target. The runtime links
 against `libucl`, `libarchive`, `libcrypto`, and `libjail`. `libarchive` can come
 from base or ports; native package metadata records the library provider
 actually selected by the build. Build and staging do not change firewall or authorization policy.
