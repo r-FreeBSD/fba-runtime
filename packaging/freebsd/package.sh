@@ -2,7 +2,7 @@
 set -eu
 
 : "${PREFIX:=/usr/local}"
-: "${VERSION:=0.4.1}"
+: "${VERSION:=0.4.2}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/fba-package.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 mkdir -p "$work/root" dist
@@ -44,13 +44,14 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) share/doc/fba-runtime/SECURITY.md
 @(root,wheel,0444) share/doc/fba-runtime/BACKEND.md
 @(root,wheel,0444) share/doc/fba-runtime/FIREWALL-VALIDATION.md
+@(root,wheel,0444) share/doc/fba-runtime/LANGUAGE-VALIDATION.md
 @(root,wheel,0444) share/doc/fba-runtime/HELLO-UI.md
 @(root,wheel,0444) share/licenses/fba-runtime/LICENSE
 @(root,wheel,0444) share/examples/fba-runtime/doas.conf.sample
 PLIST
-find examples/hello-ui -type d \( -name target -o -name dist \) -prune -o -type f -print |
+find examples -type d \( -name target -o -name dist -o -name build -o -name .zig-cache \) -prune -o -type f -print |
 while IFS= read -r source; do
-    relative=${source#examples/hello-ui/}
-    printf '@(root,wheel,0444) share/examples/fba-runtime/hello-ui/%s\n' "$relative" >> "$work/plist"
+    relative=${source#examples/}
+    printf '@(root,wheel,0444) share/examples/fba-runtime/%s\n' "$relative" >> "$work/plist"
 done
 pkg create -M "$work/manifest" -p "$work/plist" -r "$work/root" -o dist

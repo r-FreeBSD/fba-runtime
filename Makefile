@@ -1,7 +1,7 @@
 CC?=cc
 LOCALBASE?=/usr/local
 PREFIX?=/usr/local
-VERSION?=0.4.1
+VERSION?=0.4.2
 CFLAGS?=-O2 -Wall -Wextra -Wpedantic
 CPPFLAGS+=-I$(LOCALBASE)/include -DFBA_PREFIX='"$(PREFIX)"'
 LDFLAGS+=-L$(LOCALBASE)/lib
@@ -17,6 +17,7 @@ test: fba
 	$(PYTHON) tests/test_runtime.py
 	$(PYTHON) tests/test_build.py
 	$(PYTHON) tests/test_portal.py
+	$(PYTHON) tests/test_languages.py
 
 install: fba
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/libexec
@@ -33,14 +34,14 @@ install: fba
 	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime
 	install -d $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime
 	install -d $(DESTDIR)$(PREFIX)/share/examples/fba-runtime
-	install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/FIREWALL-VALIDATION.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
+	install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/FIREWALL-VALIDATION.md docs/LANGUAGE-VALIDATION.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
 	install -m 0444 examples/hello-ui/README.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/HELLO-UI.md
 	install -m 0444 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime/LICENSE
 	install -m 0444 packaging/freebsd/doas.conf.sample $(DESTDIR)$(PREFIX)/share/examples/fba-runtime/
-	find examples/hello-ui -type d \( -name target -o -name dist \) -prune -o -type f -print | \
+	find examples -type d \( -name target -o -name dist -o -name build -o -name .zig-cache \) -prune -o -type f -print | \
 	while IFS= read -r source; do \
-	  relative=$${source#examples/hello-ui/}; \
-	  destination="$(DESTDIR)$(PREFIX)/share/examples/fba-runtime/hello-ui/$$relative"; \
+	  relative=$${source#examples/}; \
+	  destination="$(DESTDIR)$(PREFIX)/share/examples/fba-runtime/$$relative"; \
 	  install -d "$$(dirname "$$destination")"; \
 	  install -m 0444 "$$source" "$$destination"; \
 	done

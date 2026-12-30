@@ -1,0 +1,32 @@
+{
+  "app": {
+    "id": "org.r-freebsd.HelloZig",
+    "name": "Hello Zig",
+    "version": "1.0.0",
+    "summary": "Zig console application and FBA permission demonstration",
+    "command": "/app/hello-zig",
+    "license_file": "LICENSE",
+    "permissions": {
+      "network": false,
+      "filesystem": [],
+      "devices": []
+    }
+  },
+  "build": {
+    "command": [
+      "sh",
+      "build.sh"
+    ],
+    "binary": "build/hello-zig",
+    "resources": [
+      {
+        "source": "LICENSE",
+        "target": "LICENSE"
+      },
+      {
+        "source": "build/Zig-LICENSE",
+        "target": "licenses/Zig-LICENSE"
+      }
+    ]
+  }
+}

@@ -3,6 +3,9 @@
 /target/
 /build/
 /dist/
+/examples/hello-*/build/
+/examples/hello-*/dist/
+/examples/hello-*/.zig-cache/
 
 # Local environment and secrets
 .env

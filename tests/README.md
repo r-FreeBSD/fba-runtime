@@ -140,3 +140,46 @@ unrelated SSH state IDs, canary table, interfaces, forwarding, devfs rulesets an
 disk policy must remain unchanged. The marked baseline is restored in `finally`.
 Test traffic requires reachable `1.1.1.1:443` and a usable host IPv4 DNS resolver.
 See [firewall validation](../docs/FIREWALL-VALIDATION.md).
+
+## Language samples
+
+The four tests in `test_languages.py` build the actual repository examples as
+`nobody` in a private writable directory, install synthetic PID-scoped variants,
+and run as that ordinary account. Explicit opt-in requires a disposable FreeBSD
+VM and the installed runtime/SDK:
+
+```sh
+pkg install zig015 go openjdk21 libobjc2
+FBA_TEST_PRIVILEGED=1 FBA_TEST_LANGUAGES=1 python3 tests/test_languages.py
+```
+
+With PF unloaded, the tests verify offline execution, hidden host canary/PF,
+per-app counter persistence, ordinary UID/jail membership, caller environment
+spoofing resistance, internet-launch refusal without provisioning, permission
+revocation, rollback refusal and retained data after uninstall. Missing requested
+toolchains fail the test rather than silently skipping a language.
+
+To additionally test granted networking, separately provision the strict
+`docs/NETWORK.md` contract and `fba_test_canary` table in a disposable VM. Use a
+tracked SSH session, then run:
+
+```sh
+FBA_TEST_PRIVILEGED=1 FBA_TEST_LANGUAGES=1 FBA_TEST_LANGUAGE_NETWORK=1 \
+  python3 tests/test_languages.py
+```
+
+These tests **never load or reload firewall policy**. They compare each app's
+actual TCP result with a host probe, check offline/revoked access stays denied,
+and exercise rollback back to the granted revision. Run this mode under both a
+qualified allow policy and an administrator-owned egress deny for
+`1.1.1.1:443`; the app must follow that host verdict in both cases. Root filter/NAT,
+canary table, unrelated tracked SSH state IDs, disk policy, mounts, jails, interfaces,
+forwarding and devfs rulesets must remain unchanged. Owned rules/NAT/tables and
+original/pre-NAT guest states must be gone after each network run.
+
+`make test` includes the language suite; it skips by default until explicitly
+enabled. The FreeBSD CI job installs the toolchains and enables offline language
+tests, leaving network policy provisioning opt-in. Recorded local native results
+are in [LANGUAGE-VALIDATION.md](../docs/LANGUAGE-VALIDATION.md); authored CI is not
+evidence of a hosted workflow run. Samples are console examples, not GUI/toolkit
+qualification.

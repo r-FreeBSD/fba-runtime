@@ -69,6 +69,40 @@ class DesktopPolicyTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
+    def test_directory_resources_keep_layout_and_internal_file_aliases(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "runtime/lib").mkdir(parents=True)
+            (root / "runtime/lib/data").write_text("runtime data")
+            (root / "runtime/alias").symlink_to("lib/data")
+            files = sdk.resource_files(root, [{"source": "runtime", "target": "app/runtime"}])
+            self.assertEqual([target for source, target in files], ["app/runtime/alias", "app/runtime/lib/data"])
+            self.assertEqual([source.read_text() for source, target in files], ["runtime data"] * 2)
+
+    def test_directory_resources_reject_escaping_and_directory_aliases_and_special_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "runtime").mkdir()
+            (root / "outside").write_text("host secret fixture")
+            alias = root / "runtime/alias"
+            for target in ("../outside", "../runtime"):
+                alias.symlink_to(target)
+                with self.assertRaises(ValueError):
+                    sdk.resource_files(root, [{"source": "runtime", "target": "app/runtime"}])
+                alias.unlink()
+            import os
+            os.mkfifo(alias)
+            with self.assertRaises(ValueError):
+                sdk.resource_files(root, [{"source": "runtime", "target": "app/runtime"}])
+
+    def test_empty_directory_cannot_hide_an_invalid_resource_target(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "empty").mkdir()
+            for target in ("../escape", "manifest.json", "dev/dri", "/absolute"):
+                with self.subTest(target=target), self.assertRaises(ValueError):
+                    sdk.resource_files(root, [{"source": "empty", "target": target}])
+
     def test_image_paths_cannot_escape_or_replace_runtime_metadata(self):
         for path in ("../escape", "/absolute", "a/../../escape", "a\\b", "manifest.json",
                      "dev/dri", "dev/dri/renderD128", "dev/dsp0", "dev/video0", ".fba-state/file", ".fba-x11", "a\x00b", "."):
@@ -91,6 +125,15 @@ class BuildTests(unittest.TestCase):
 
     def test_unresolved_library_fails_closed(self):
         result = type("Result", (), {"returncode": 0, "stdout": "libmissing.so => not found", "stderr": ""})()
+        with patch.object(sdk.subprocess, "run", return_value=result), self.assertRaises(ValueError):
+            sdk.dependencies(Path("/app"))
+
+    def test_freebsd_static_elf_diagnostics_are_accepted_but_other_errors_are_not(self):
+        for message in ("not a dynamic executable", "not a dynamic ELF executable"):
+            result = type("Result", (), {"returncode": 1, "stdout": "", "stderr": message})()
+            with patch.object(sdk.subprocess, "run", return_value=result):
+                self.assertEqual(sdk.dependencies(Path("/app")), [])
+        result = type("Result", (), {"returncode": 1, "stdout": "", "stderr": "Permission denied"})()
         with patch.object(sdk.subprocess, "run", return_value=result), self.assertRaises(ValueError):
             sdk.dependencies(Path("/app"))
 

@@ -36,6 +36,26 @@ def copy_file(source, target):
     target.chmod(0o755 if os.access(source, os.X_OK) else 0o644)
 
 
+def resource_files(project, resources):
+    files = []
+    for resource in resources:
+        image_path(Path("."), resource["target"])
+        source = project / resource["source"]
+        if source.is_dir() and not source.is_symlink():
+            root = source.resolve(strict=True)
+            for entry in sorted(source.rglob("*")):
+                if entry.is_symlink() and (entry.is_dir() or not entry.resolve(strict=True).is_relative_to(root)):
+                    raise ValueError(f"Resource alias leaves its tree or names a directory: {entry}")
+                if entry.is_dir():
+                    continue
+                if not entry.is_file():
+                    raise ValueError(f"Resource is not a regular file: {entry}")
+                files.append((entry, str(PurePosixPath(resource["target"]) / entry.relative_to(source))))
+        else:
+            files.append((source, resource["target"]))
+    return files
+
+
 def dependencies(binary):
     result = subprocess.run(["ldd", str(binary)], capture_output=True, text=True,
                             timeout=60)
@@ -43,7 +63,7 @@ def dependencies(binary):
     if "not found" in output:
         raise ValueError(f"Unresolved shared library for {binary}:\n{output}")
     if result.returncode:
-        if "not a dynamic executable" in output:
+        if "not a dynamic executable" in output or "not a dynamic ELF executable" in output:
             return []
         raise ValueError(f"Cannot inspect shared libraries for {binary}:\n{output}")
     return [Path(path) for path in re.findall(r"=>\s+(/\S+)\s+\(", output)]
@@ -195,16 +215,23 @@ def build(recipe_path, output=None):
         image = Path(work) / "image"
         image.mkdir()
         copy_file(binary, image_path(image, app["command"][1:]))
+        files = resource_files(project, resources)
+        declared = {}
+        for source, target in files:
+            destination = image_path(image, target)
+            if destination in declared:
+                raise ValueError(f"Duplicate resource destination: {target}")
+            declared[destination] = source.resolve(strict=True)
         libraries = set(native_libraries(binary, config.get("libraries", [])))
-        for resource in resources:
-            source = project / resource["source"]
+        for source, target in files:
             with source.open("rb") as stream:
                 if stream.read(4) == b"\x7fELF":
                     libraries.update(native_libraries(source, []))
         libraries = sorted(libraries)
-        copy_libraries(image, libraries)
-        for resource in config.get("resources", []):
-            copy_file(project / resource["source"], image_path(image, resource["target"]))
+        copy_libraries(image, [path for path in libraries
+                              if declared.get(image_path(image, str(path)[1:])) != path.resolve(strict=True)])
+        for source, target in files:
+            copy_file(source, image_path(image, target))
         rust = rust_licenses(project, image)
         packages = package_licenses(image, libraries, (project / "Cargo.toml").is_file())
         if "nested-x11" in app["permissions"]["devices"]:

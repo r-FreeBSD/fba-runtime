@@ -13,7 +13,7 @@ NetBSD and OpenBSD need their own isolation implementations. A family name does
 not establish compatible jail, graphics, authorization, or packaging APIs.
 
 The current useful milestone is a source-to-FBA SDK, trusted local bundle
-lifecycle, and a native Rust Hello World UI demonstration. Users are
+lifecycle, and a native Rust Hello World UI demonstration, plus Zig/Go/Java/Objective-C console samples. Users are
 app authors, administrators provisioning images and publisher keys, and ordinary
 accounts running installed apps. Inputs are untrusted archives, manifests,
 signatures, arguments, and caller environments. Protect host files, credentials,
@@ -43,7 +43,7 @@ bundles, scoped permissions, app data, lifecycle, and desktop mediation.
 | Narrow ordinary-user authorization | Native doas helper tested with a temporary test-only nopass policy, denial without policy, spoofed identity and extra-argument rejection |
 | Interrupted operations | Snapshot replacement, invalid update, concurrent-operation denial, SIGTERM teardown tested; add deterministic interruption injection and power-loss testing |
 | Package trust and distribution | Local public-key trust implemented; signed catalogs, HTTPS transport, freshness/rollback protection, key rotation/revocation and publisher namespace policy remain |
-| Build SDK and sample | `fba build` orchestrates a native compiler, bundles ELF dependencies and notices, validates output; locked Rust/egui Hello World sample includes a persistent greeting counter |
+| Build SDK and samples | Native compiler orchestration, ELF dependencies/notices and explicit runtime resource trees. Rust/egui UI plus documented Zig, Go, Java and Objective-C console recipes; see LANGUAGE-VALIDATION.md for native permission/policy qualification |
 | Managed runtimes | Define ABI/support policy, broaden IDs, share immutable runtime storage, handle dependencies and garbage collection |
 | Host networking | Deny-only PF child anchors and epairs; host default/ingress/egress denies authoritative under the strict NETWORK.md contract. Old quick/floating integrations refused. See FIREWALL-VALIDATION.md; IPv6, concurrent networks and broader host policies remain |
 | Per-user storage | Private persistent home implemented; add quotas, backup/export and explicit data removal; test app schema migrations and rollback compatibility |

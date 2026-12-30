@@ -1,0 +1,36 @@
+{
+  "app": {
+    "id": "org.r-freebsd.HelloGo",
+    "name": "Hello Go",
+    "version": "1.0.0",
+    "summary": "Go console application and FBA permission demonstration",
+    "command": "/app/hello-go",
+    "license_file": "LICENSE",
+    "permissions": {
+      "network": false,
+      "filesystem": [],
+      "devices": []
+    }
+  },
+  "build": {
+    "command": [
+      "sh",
+      "build.sh"
+    ],
+    "binary": "build/hello-go",
+    "resources": [
+      {
+        "source": "LICENSE",
+        "target": "LICENSE"
+      },
+      {
+        "source": "build/Go-LICENSE",
+        "target": "licenses/Go-LICENSE"
+      },
+      {
+        "source": "build/Go-PATENTS",
+        "target": "licenses/Go-PATENTS"
+      }
+    ]
+  }
+}
