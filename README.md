@@ -34,7 +34,8 @@ array. Compilation and GUI execution refuse root privileges.
 The core workflow has been built and exercised in a disposable **FreeBSD
 15.1-RELEASE amd64** VM. It includes Ed25519 bundle verification, publisher-pinned
 updates, rollback, ordinary-user jail launch, persistent per-user app data, and
-cleanup on cancellation. See [validation evidence](docs/VALIDATION.md) for the
+cleanup on cancellation. See [internet/GPU validation](docs/ACCESS-VALIDATION.md) and
+[initial runtime validation](docs/VALIDATION.md) for the
 exact checks and limits, and [completion gates](docs/PROJECT_NOTES.md) for the
 work remaining before a release can claim the full application platform.
 
@@ -42,10 +43,16 @@ GUI bundles can request a dedicated nested X11 display, using an ordinary-user
 frontend and native authorization. This is an experimental software-rendered
 path, not desktop-portal or physical-GPU qualification.
 
-Network-enabled applications currently **cannot launch**. FBA refuses those
-requests without changing PF, interfaces, routes, or IP forwarding. Desktop
-portals, GPU/audio device access, repository discovery/downloads, shared
-runtime management, and resource quotas are not implemented. Use disposable
+Internet-enabled apps use an administrator-provisioned PF anchor backend with
+per-app rules and isolated VNETs. Launch preserves existing host firewall rules,
+tables, states and forwarding policy. Optional GPU permission exposes only render
+nodes already accessible to the caller, with software fallback when absent.
+See [permissions and host provisioning](docs/NETWORK.md) for setup and limits.
+The Hello World UI demonstrates an explicit HTTPS check and reports its actual
+renderer. Nested X11 GPU acceleration and physical GPU operation are unqualified.
+
+Desktop portals, audio/camera access, repository discovery/downloads, shared
+runtime management, and resource quotas remain release gates. Use disposable
 VMs and trusted test applications; this is not a production isolation claim.
 FreeBSD is the initial target; other BSDs require separate backends or validation.
 
@@ -130,7 +137,8 @@ gates. Version strings are labels, not a semantic-version ordering policy.
 
 GUI support also exposes a per-run authenticated Unix socket proxy and the fixed
 null, zero, random, and urandom devices. The app does not receive the host
-desktop socket, session cookie, session bus, or GPU devices.
+desktop socket, session cookie, or session bus. GPU render nodes require a separate
+explicit permission.
 
 Each user receives a separate writable home at `/.fba-state` inside the jail.
 Its backing directory is `/var/db/fba/data/<uid>/<app-id>`, with mode 0700 and

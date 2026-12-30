@@ -19,7 +19,8 @@ def image_path(image, relative):
     path = PurePosixPath(relative)
     if (not relative or path.is_absolute() or ".." in path.parts or str(path) == "."
             or "\\" in relative or any(ord(c) < 32 for c in relative)
-            or path.parts[0].startswith(".fba-") or path.parts[0] == "manifest.json"):
+            or path.parts[0].startswith(".fba-") or path.parts[0] == "manifest.json"
+            or str(path) == "dev/dri" or str(path).startswith("dev/dri/")):
         raise ValueError(f"Unsafe or reserved image path: {relative}")
     return image.joinpath(*path.parts)
 
@@ -60,6 +61,28 @@ def native_libraries(binary, extras):
         if not str(path).startswith(("/lib/", "/usr/lib/", "/usr/local/", "/libexec/")):
             raise ValueError(f"Library is outside the supported FreeBSD runtime prefixes: {path}")
     return sorted(files)
+
+
+def copy_libraries(image, libraries):
+    # Mesa exposes several driver names for one shared object.
+    canonical = set()
+    for source in libraries:
+        resolved = source.resolve(strict=True)
+        if not str(resolved).startswith(("/lib/", "/usr/lib/", "/usr/local/", "/libexec/")):
+            raise ValueError(f"Resolved library is outside runtime prefixes: {resolved}")
+        target = image_path(image, str(resolved)[1:])
+        if resolved not in canonical:
+            copy_file(resolved, target)
+            canonical.add(resolved)
+    for source in libraries:
+        resolved = source.resolve(strict=True)
+        if source == resolved:
+            continue
+        target = image_path(image, str(source)[1:])
+        if target.exists() or target.is_symlink():
+            raise ValueError(f"Duplicate library alias: {source}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.symlink_to(os.path.relpath(image_path(image, str(resolved)[1:]), target.parent))
 
 
 def package_licenses(image, libraries, rust=False):
@@ -172,9 +195,14 @@ def build(recipe_path, output=None):
         image = Path(work) / "image"
         image.mkdir()
         copy_file(binary, image_path(image, app["command"][1:]))
-        libraries = native_libraries(binary, config.get("libraries", []))
-        for source in libraries:
-            copy_file(source, image_path(image, str(source)[1:]))
+        libraries = set(native_libraries(binary, config.get("libraries", [])))
+        for resource in resources:
+            source = project / resource["source"]
+            with source.open("rb") as stream:
+                if stream.read(4) == b"\x7fELF":
+                    libraries.update(native_libraries(source, []))
+        libraries = sorted(libraries)
+        copy_libraries(image, libraries)
         for resource in config.get("resources", []):
             copy_file(project / resource["source"], image_path(image, resource["target"]))
         rust = rust_licenses(project, image)

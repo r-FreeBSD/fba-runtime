@@ -49,3 +49,22 @@ The opt-in SDK integration case compiles a C source file as `nobody` through
 compile preserves the previous artifact. The Rust UI has a persistence unit
 test (`cargo test --locked` in `examples/hello-ui`) and a separately recorded
 native GUI demonstration; see [Hello World evidence](../docs/HELLO-UI-VALIDATION.md).
+
+## Internet and device checks
+
+On a disposable VM only, after separately provisioning PF with the hooks in
+`docs/NETWORK.md`, a persistent table named `fba_test_canary`, an existing host
+filter rule, and IPv4 forwarding, use:
+
+```sh
+FBA_TEST_PRIVILEGED=1 FBA_TEST_NETWORK=1 make test
+```
+
+These tests do not provision or replace firewall policy. They compare the root
+filter/NAT rules, canary table, `/etc/pf.conf`, forwarding and interfaces before
+and after public TCP/DNS access, denial of host/private/metadata and IPv6 targets,
+and cancellation. The usual lifecycle test checks absent-GPU fallback, basic
+devices, absence of other devices, newly attached test-disk denial, and restoration
+of the pre-existing devfs ruleset list. `FBA_TEST_NETWORK` is deliberately opt-in;
+normal CI tests unprovisioned internet refusal. Physical DRM hardware is a
+separate acceptance test.

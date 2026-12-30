@@ -1,5 +1,6 @@
 use eframe::egui::{self, Color32, RichText};
-use std::{fs, io, path::PathBuf};
+use eframe::glow::HasContext;
+use std::{fs, io, path::PathBuf, process::Command, sync::mpsc};
 
 unsafe extern "C" {
     fn getuid() -> u32;
@@ -11,6 +12,11 @@ struct Hello {
     status: String,
     about: bool,
     uid: u32,
+    internet: bool,
+    network_status: String,
+    request: Option<mpsc::Receiver<String>>,
+    renderer: String,
+    gpu: String,
 }
 
 fn read_count(path: &std::path::Path) -> io::Result<u64> {
@@ -29,6 +35,33 @@ fn save_count(path: &std::path::Path, count: u64) -> io::Result<()> {
     fs::rename(temporary, path)
 }
 
+fn check_https() -> String {
+    match Command::new("/usr/bin/fetch")
+        .args([
+            "-4",
+            "-q",
+            "-T",
+            "10",
+            "-o",
+            "/dev/null",
+            "https://example.com/",
+        ])
+        .env("SSL_CERT_FILE", "/etc/ssl/cert.pem")
+        .output()
+    {
+        Ok(result) if result.status.success() => "HTTPS succeeded; certificate verified.".into(),
+        Ok(result) => format!(
+            "HTTPS failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+                .chars()
+                .take(240)
+                .collect::<String>()
+                .trim()
+        ),
+        Err(error) => format!("Could not start HTTPS check: {error}"),
+    }
+}
+
 impl Hello {
     fn new(cc: &eframe::CreationContext<'_>) -> io::Result<Self> {
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
@@ -39,7 +72,7 @@ impl Hello {
         style
             .text_styles
             .insert(egui::TextStyle::Button, egui::FontId::proportional(16.0));
-        style.spacing.item_spacing = egui::vec2(12.0, 14.0);
+        style.spacing.item_spacing = egui::vec2(12.0, 8.0);
         style.spacing.button_padding = egui::vec2(18.0, 12.0);
         style.visuals.panel_fill = Color32::from_rgb(19, 26, 38);
         style.visuals.selection.bg_fill = Color32::from_rgb(39, 100, 194);
@@ -55,6 +88,22 @@ impl Hello {
             status: "Ready to say hello.".into(),
             about: false,
             uid: unsafe { getuid() },
+            internet: std::env::var("FBA_NETWORK").as_deref() == Ok("internet"),
+            network_status: "No request sent. Check connects only to example.com.".into(),
+            request: None,
+            renderer: cc
+                .gl
+                .as_ref()
+                .map(|gl| unsafe { gl.get_parameter_string(eframe::glow::RENDERER) })
+                .unwrap_or_else(|| "Unavailable".into()),
+            gpu: match std::env::var("FBA_GPU").as_deref() {
+                Ok("render-nodes") => "Render-device access granted",
+                Ok("unavailable") => {
+                    "GPU requested; no accessible render device (software fallback)"
+                }
+                _ => "GPU access off",
+            }
+            .into(),
         })
     }
 
@@ -75,6 +124,12 @@ impl Hello {
 
 impl eframe::App for Hello {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if let Some(receiver) = &self.request {
+            if let Ok(status) = receiver.try_recv() {
+                self.network_status = status;
+                self.request = None;
+            }
+        }
         egui::Panel::left("navigation")
             .exact_size(180.0)
             .show_inside(ui, |ui| {
@@ -90,56 +145,88 @@ impl eframe::App for Hello {
                 }
             });
         egui::CentralPanel::default().show_inside(ui, |ui| {
-            ui.add_space(36.0);
-            ui.horizontal(|ui| {
-                ui.add_space(24.0);
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new("YOUR FIRST BSD APP BUNDLE")
-                            .color(Color32::from_rgb(112, 173, 255)),
-                    );
-                    ui.add_space(8.0);
-                    ui.heading(
-                        RichText::new(if self.about {
-                            "Source to window."
-                        } else {
-                            "Hello, BSD."
-                        })
-                        .size(36.0),
-                    );
-                    ui.add_space(16.0);
-                    if self.about {
-                        ui.label("1. Compile the Rust application.");
-                        ui.label("2. Package its executable, libraries, and licenses as an .fba.");
-                        ui.label("3. Install the bundle and launch it in a FreeBSD jail.");
-                        ui.label("4. Keep your app data when the image changes.");
-                    } else {
-                        ui.label("A native Rust UI, launched from an FBA bundle.");
-                        ui.add_space(20.0);
-                        let greet = ui.add_sized(
-                            [190.0, 48.0],
-                            egui::Button::new(RichText::new("Say hello").color(Color32::WHITE))
-                                .fill(Color32::from_rgb(39, 100, 194)),
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add_space(20.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(24.0);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new("YOUR FIRST BSD APP BUNDLE")
+                                .color(Color32::from_rgb(112, 173, 255)),
                         );
-                        if greet.clicked() {
-                            greet.request_focus();
-                            self.greet();
+                        ui.add_space(8.0);
+                        ui.heading(
+                            RichText::new(if self.about {
+                                "Source to window."
+                            } else {
+                                "Hello, BSD."
+                            })
+                            .size(36.0),
+                        );
+                        ui.add_space(16.0);
+                        if self.about {
+                            ui.label("1. Compile the Rust application.");
+                            ui.label(
+                                "2. Package its executable, libraries, and licenses as an .fba.",
+                            );
+                            ui.label("3. Install the bundle and launch it in a FreeBSD jail.");
+                            ui.label("4. Keep your app data when the image changes.");
+                        } else {
+                            ui.label("A native Rust UI, launched from an FBA bundle.");
+                            ui.add_space(8.0);
+                            let greet = ui.add_sized(
+                                [190.0, 48.0],
+                                egui::Button::new(RichText::new("Say hello").color(Color32::WHITE))
+                                    .fill(Color32::from_rgb(39, 100, 194)),
+                            );
+                            if greet.clicked() {
+                                greet.request_focus();
+                                self.greet();
+                            }
+                            ui.label(&self.status);
+                            ui.label(format!("Saved greetings: {}", self.count));
                         }
-                        ui.label(&self.status);
-                        ui.label(format!("Saved greetings: {}", self.count));
-                    }
-                    ui.add_space(28.0);
-                    ui.separator();
-                    ui.label(format!(
-                        "{}  /  UID {}  /  Network off",
-                        std::env::consts::OS,
-                        self.uid
-                    ));
-                    ui.label("org.r-freebsd.HelloUI");
-                    ui.label("Close and reopen this app: the greeting count stays.");
-                    if ui.button("Close app").clicked() {
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
+                        ui.add_space(12.0);
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(
+                                    self.request.is_none(),
+                                    egui::Button::new("Check internet"),
+                                )
+                                .clicked()
+                            {
+                                if self.internet {
+                                    let (send, receive) = mpsc::channel();
+                                    self.request = Some(receive);
+                                    self.network_status =
+                                        "Connecting securely to example.com…".into();
+                                    let context = ui.ctx().clone();
+                                    std::thread::spawn(move || {
+                                        let _ = send.send(check_https());
+                                        context.request_repaint();
+                                    });
+                                } else {
+                                    self.network_status =
+                                        "Internet access denied by this app's permissions.".into();
+                                }
+                            }
+                            ui.label(if self.internet {
+                                "Internet permitted"
+                            } else {
+                                "Internet off"
+                            });
+                        });
+                        ui.label(&self.network_status);
+                        ui.label(&self.gpu);
+                        ui.label(format!("Renderer: {}", self.renderer));
+                        ui.label(format!("{}  /  UID {}", std::env::consts::OS, self.uid));
+                        ui.label("org.r-freebsd.HelloUI");
+                        ui.label("Close and reopen this app: the greeting count stays.");
+                        if ui.button("Close app").clicked() {
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    });
                 });
             });
         });

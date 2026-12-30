@@ -6,6 +6,12 @@
 int
 main(int argc, char **argv)
 {
+    assert(render_name("renderD128"));
+    assert(render_name("renderD129"));
+    assert(!render_name("card0"));
+    assert(!render_name("renderD"));
+    assert(!render_name("renderD128/../card0"));
+    assert(!render_name("renderD-1"));
 	assert(argc == 2);
 	int fd = snapshot_bundle(argv[1]);
 	assert(fd != -1);

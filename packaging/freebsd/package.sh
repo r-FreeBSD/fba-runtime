@@ -2,7 +2,7 @@
 set -eu
 
 : "${PREFIX:=/usr/local}"
-: "${VERSION:=0.1.0}"
+: "${VERSION:=0.2.0}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/fba-package.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 mkdir -p "$work/root" dist
@@ -33,6 +33,7 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) libexec/fba-gui.py
 @(root,wheel,0444) share/doc/fba-runtime/README.md
 @(root,wheel,0444) share/doc/fba-runtime/BUNDLES.md
+@(root,wheel,0444) share/doc/fba-runtime/NETWORK.md
 @(root,wheel,0444) share/doc/fba-runtime/HELLO-UI.md
 @(root,wheel,0444) share/licenses/fba-runtime/LICENSE
 @(root,wheel,0444) share/examples/fba-runtime/doas.conf.sample

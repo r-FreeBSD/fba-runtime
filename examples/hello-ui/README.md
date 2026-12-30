@@ -2,7 +2,8 @@
 
 This example turns Rust source into an `.fba` and launches a native egui window
 inside a FreeBSD jail. The app has a sidebar, a **Say hello** button, a persistent
-greeting counter, and a **Close app** button. The runtime and build tools are in
+greeting counter, an explicit **Check internet** button, graphics status, and a
+**Close app** button. The runtime and build tools are in
 this repository; no Linux container or Linux Flatpak file is involved.
 
 The demonstrated target is **FreeBSD 15.1-RELEASE amd64**. Use a disposable VM
@@ -35,6 +36,13 @@ cp -R /usr/local/share/examples/fba-runtime/hello-ui/. "$fba_demo_dir/"
 chmod -R u+w "$fba_demo_dir"
 cd "$fba_demo_dir"
 ```
+
+The sample requests internet and optional GPU render-node access. Before launch,
+an administrator must integrate the scoped PF hooks and IPv4 forwarding described
+in [NETWORK.md](../../docs/NETWORK.md), preserving the existing firewall policy.
+Without that provisioning, internet-enabled launch fails closed. For an offline
+demo, set `app.permissions.network` to `false` before building. No GPU hardware
+is required: software rendering remains available.
 
 ## 2. Compile source into an app bundle
 
@@ -101,12 +109,16 @@ Xephyr display and a private Unix socket proxy. The root helper sees neither
 your desktop cookie nor your desktop display socket. It creates the app jail,
 mounts private app state, drops to the authenticated user, and executes the
 bundled program. The app receives only its dedicated display and basic
-null/zero/random devices; software rendering does not grant GPU device access.
-The jail has no external network interface.
+null/zero/random devices. Internet access uses a dedicated VNET and child PF
+anchor. Optional GPU access exposes only render nodes the caller could already
+open; no display-control device is passed through.
 
 The app window displays the actual UID. Click **Say hello** and observe the saved
 count increase. Use **Tab** to move keyboard focus and **Space** to activate a
-focused button. Open **How it works** for the source-to-window explanation.
+focused button. Click **Check internet** to request `https://example.com/` with
+TLS certificate verification; no request is sent at startup. Check the text
+permission, device availability, and actual renderer. `llvmpipe` means software
+rendering even when GPU permission is requested. Open **How it works** for the source-to-window explanation.
 
 Click **Close app**, then run the same launch command again. The greeting count
 remains. The saved file lives at `/.fba-state/greeting-count` inside the jail,
@@ -137,10 +149,11 @@ The source, `.fba`, installed image, live process UID/jail, interactive window,
 and persisted counter can all be inspected. The recorded demonstration uses a
 FreeBSD software X server and nested Xephyr, not a physical GPU or a complete
 native desktop acceptance run. See [`docs/HELLO-UI-VALIDATION.md`](../../docs/HELLO-UI-VALIDATION.md)
-for actual test results and screenshots.
+for the initial demo, and [current internet/GPU validation](../../docs/ACCESS-VALIDATION.md)
+for the 0.2.0 permission checks and native screenshots.
 
 X11 transport still has a larger attack surface than a mature portal system.
 This example does not establish secure desktop portals, filtered D-Bus,
-Wayland, GPU/audio/camera access, screen-reader compatibility, or production
+Wayland, physical GPU acceleration, audio/camera access, screen-reader compatibility, or production
 sandbox security. Linux, GhostBSD, NetBSD, and OpenBSD are not established by
 this FreeBSD demonstration.

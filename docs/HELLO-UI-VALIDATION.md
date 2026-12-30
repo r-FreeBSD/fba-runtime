@@ -1,5 +1,8 @@
 # Hello World SDK and UI validation
 
+This records the initial 0.1.1 demonstration. The current 0.2.0 internet/GPU
+permission demonstration is documented in [ACCESS-VALIDATION.md](ACCESS-VALIDATION.md).
+
 The example was built and exercised locally on **FreeBSD 15.1-RELEASE amd64**
 in the disposable `freebsd-app-fba-test` VM, on 2026-12-30 UTC. These are native
 FreeBSD results, not a Linux rendering or a generated UI mockup.

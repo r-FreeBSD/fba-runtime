@@ -17,3 +17,16 @@ is retained in the bundle.
 - gl_generator-0.14.0: https://github.com/rust-windowing/gl-rs/tree/ea503e8d5fb6d73c6030e6191ce738cd3bf3433e
 - khronos_api-3.1.0: https://github.com/rust-windowing/gl-rs/tree/f150967b1c44ae888e6676f93f639ebc82771bdc
 - profiling-1.0.18: https://github.com/aclysma/profiling/tree/8271551172eb6fa4cba47369aedd93790c623df9
+
+- `freebsd-96841ea08dcf/OpenSSL-LICENSE.txt`: Apache-2.0, exact FreeBSD
+  15.1 source revision `96841ea08dcf`,
+  https://github.com/freebsd/freebsd-src/blob/96841ea08dcf/crypto/openssl/LICENSE.txt.
+  Applies to the base libssl/libcrypto used by the sample's bundled fetch client.
+- `freebsd-96841ea08dcf/fetch-LICENSE.txt` and `libfetch-LICENSE.txt`: unchanged
+  BSD-3-Clause headers from `usr.bin/fetch/fetch.c` and `lib/libfetch/common.c`
+  at the same exact FreeBSD source revision. Certificate roots come from the
+  build host's FreeBSD base trust store, derived from Mozilla NSS; see
+  https://github.com/freebsd/freebsd-src/blob/96841ea08dcf/secure/caroot/README.
+- `freebsd-96841ea08dcf/Mozilla-MPL-2.0.txt`: Mozilla certificate-root license,
+  unmodified MPL-2.0 text from SPDX license-list-data v3.27.0,
+  https://github.com/spdx/license-list-data/blob/v3.27.0/text/MPL-2.0.txt.

@@ -34,9 +34,23 @@ class GuiBoundaryTests(unittest.TestCase):
 class BuildTests(unittest.TestCase):
     def test_image_paths_cannot_escape_or_replace_runtime_metadata(self):
         for path in ("../escape", "/absolute", "a/../../escape", "a\\b", "manifest.json",
-                     ".fba-state/file", ".fba-x11", "a\x00b", "."):
+                     "dev/dri", "dev/dri/renderD128", ".fba-state/file", ".fba-x11", "a\x00b", "."):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 sdk.image_path(Path("/image"), path)
+
+    def test_library_aliases_share_one_canonical_object(self):
+        with tempfile.TemporaryDirectory() as temp:
+            image = Path(temp) / "image"
+            canonical = Path("/usr/local/lib/drivers.so")
+            sources = [canonical, Path("/usr/local/lib/dri/iris.so"), Path("/usr/local/lib/dri/swrast.so")]
+            def copy(source, target):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"ELF fixture")
+            with patch.object(sdk.Path, "resolve", return_value=canonical), patch.object(sdk, "copy_file", side_effect=copy) as copier:
+                sdk.copy_libraries(image, sources)
+            self.assertEqual(copier.call_count, 1)
+            self.assertEqual((image / "usr/local/lib/dri/iris.so").readlink(), Path("../drivers.so"))
+            self.assertEqual((image / "usr/local/lib/dri/swrast.so").read_bytes(), b"ELF fixture")
 
     def test_unresolved_library_fails_closed(self):
         result = type("Result", (), {"returncode": 0, "stdout": "libmissing.so => not found", "stderr": ""})()

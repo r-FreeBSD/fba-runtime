@@ -81,6 +81,14 @@ class RuntimeTests(unittest.TestCase):
                         "-lucl", "-larchive", "-lcrypto", "-ljail"], check=True)
         subprocess.run([str(check), str(self.bundle())], check=True, timeout=15)
 
+    def test_gpu_permission_is_explicit_and_nodes_are_reserved(self):
+        self.manifest["permissions"]["devices"] = ["gpu"]
+        self.assertIn("GPU permission: render nodes", self.cli("info", self.bundle()).stdout)
+        for path in ("dev/dri", "dev/dri/renderD128", "dev/dri/card0"):
+            entry = tarfile.TarInfo(path)
+            entry.mode, entry.size = 0o644, 1
+            self.assertIn("reserved", self.cli("info", self.bundle(entries=[(entry, b"x")]), success=False).stderr)
+
     def test_relative_bundle_and_info(self):
         bundle = self.bundle()
         self.assertIn(self.id, self.cli("info", bundle.name, cwd=self.work).stdout)
@@ -270,6 +278,58 @@ class RuntimeTests(unittest.TestCase):
         self.cli("rollback", self.id)
         self.cli("uninstall", self.id)
 
+    @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_NETWORK") == "1",
+                         "requires administrator-provisioned disposable PF fixture")
+    def test_internet_permissions_preserve_host_firewall(self):
+        snapshots = [["/sbin/pfctl", "-sr"], ["/sbin/pfctl", "-sn"],
+                     ["/sbin/pfctl", "-t", "fba_test_canary", "-Ts"],
+                     ["/sbin/ifconfig", "-l"], ["sysctl", "-n", "net.inet.ip.forwarding"]]
+        before = [subprocess.check_output(command) for command in snapshots]
+        pfconf = Path("/etc/pf.conf")
+        config = pfconf.read_bytes() if pfconf.exists() else None
+        appdir = Path("/var/db/fba/apps") / self.id
+        self.assertFalse(appdir.exists())
+        self.addCleanup(self.clean_app, appdir)
+        state = Path("/var/db/fba/data") / str(pwd.getpwnam("nobody").pw_uid) / self.id
+        self.assertFalse(state.exists())
+        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        probe = self.work / "network-probe"
+        for sleeping in (False, True):
+            subprocess.run(["cc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
+                            *(["-DFBA_TEST_SLEEP"] if sleeping else []),
+                            "-o", str(probe), str(ROOT / "tests/network-probe.c")], check=True)
+            self.manifest["permissions"]["network"] = True
+            self.manifest["version"] = "2" if sleeping else "1"
+            bundle = self.bundle(probe=probe.read_bytes())
+            self.cli("update" if sleeping else "install", "--allow-unsigned", bundle)
+            if not sleeping:
+                anchor = "fba/fba_" + self.id.removeprefix("org.r-freebsd.")
+                fixture = self.work / "occupied-anchor.conf"
+                fixture.write_text('block in on lo0 from 192.0.2.99 to 192.0.2.100 label "occupied-anchor"\n')
+                subprocess.run(["pfctl", "-a", anchor, "-f", str(fixture)], check=True)
+                occupied = subprocess.check_output(["pfctl", "-a", anchor, "-sr"])
+                try:
+                    self.assertIn("already occupied", self.cli("run", "--user", "nobody", self.id, success=False).stderr)
+                    self.assertEqual(occupied, subprocess.check_output(["pfctl", "-a", anchor, "-sr"]))
+                finally:
+                    subprocess.run(["pfctl", "-a", anchor, "-F", "rules"], check=True)
+                self.assertIn("dns=ok public-tcp=ok host-private-metadata=denied ipv6=denied",
+                              self.cli("run", "--user", "nobody", self.id).stdout)
+            else:
+                process = subprocess.Popen([str(FBA), "run", "--user", "nobody", self.id],
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                self.addCleanup(lambda: process.kill() if process.poll() is None else None)
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    self.assertTrue(selector.select(timeout=14))
+                    self.assertIn("dns=ok", process.stdout.readline())
+                process.send_signal(signal.SIGTERM)
+                stdout, stderr = process.communicate(timeout=10)
+                self.assertEqual(process.returncode, 143, stdout + stderr)
+            self.assertEqual(before, [subprocess.check_output(command) for command in snapshots])
+            self.assertEqual(config, pfconf.read_bytes() if pfconf.exists() else None)
+        self.cli("uninstall", self.id)
+
     @unittest.skipUnless(PRIVILEGED, "requires disposable FreeBSD VM and FBA_TEST_PRIVILEGED=1")
     def test_lifecycle_and_isolation(self):
         self.assertEqual(platform.system(), "FreeBSD")
@@ -292,6 +352,7 @@ class RuntimeTests(unittest.TestCase):
         mounts = subprocess.check_output(["mount", "-p"])
         jails = subprocess.check_output(["jls", "-n"])
         interfaces = subprocess.check_output(["ifconfig", "-l"])
+        devfs_sets = subprocess.check_output(["devfs", "rule", "showsets"])
         bundle = self.bundle(probe=probe.read_bytes())
         self.cli("install", "--allow-unsigned", bundle)
         self.cli("install", "--allow-unsigned", bundle, success=False)
@@ -300,15 +361,20 @@ class RuntimeTests(unittest.TestCase):
         run = self.cli("run", "--user", account, self.id)
         self.assertIn("jailed=1", run.stdout)
         self.assertIn("state=1", run.stdout)
+        self.assertIn("gpu=none", run.stdout)
         self.cli("run", "--user", "root", self.id, success=False)
         self.cli("run", "--user", "fba-no-such-account", self.id, success=False)
         self.cli("update", "--allow-unsigned", bundle, success=False)
         self.manifest["version"] = "2"
+        self.manifest["permissions"]["devices"] = ["gpu"]
         updated = self.bundle(name="v2.fba", probe=probe.read_bytes())
         self.cli("update", "--allow-unsigned", updated)
         row = next(line.split() for line in self.cli("list").stdout.splitlines() if line.split()[0] == self.id)
         self.assertEqual(row[1], "2")
-        self.assertIn("state=2", self.cli("run", "--user", account, self.id).stdout)
+        gpu_run = self.cli("run", "--user", account, self.id)
+        self.assertIn("state=2", gpu_run.stdout)
+        if not Path("/dev/dri").exists():
+            self.assertIn("gpu=unavailable", gpu_run.stdout)
         self.cli("rollback", self.id)
         row = next(line.split() for line in self.cli("list").stdout.splitlines() if line.split()[0] == self.id)
         self.assertEqual(row[1], "1")
@@ -321,8 +387,9 @@ class RuntimeTests(unittest.TestCase):
         self.manifest["version"] = "3"
         self.manifest["permissions"]["network"] = True
         self.cli("update", "--allow-unsigned", self.bundle(name="network.fba", probe=probe.read_bytes()))
-        self.assertIn("scoped network backend", self.cli(
-            "run", "--user", account, self.id, success=False).stderr)
+        if os.environ.get("FBA_TEST_NETWORK") != "1":
+            self.assertIn("administrator-installed", self.cli(
+                "run", "--user", account, self.id, success=False).stderr)
         self.assertEqual(forwarding, subprocess.check_output(
             ["sysctl", "-n", "net.inet.ip.forwarding"]))
         self.cli("rollback", self.id)
@@ -339,6 +406,14 @@ class RuntimeTests(unittest.TestCase):
             selector.register(process.stdout, selectors.EVENT_READ)
             self.assertTrue(selector.select(timeout=10), "jailed app did not start")
             self.assertIn("jailed=1", process.stdout.readline())
+        new_device = subprocess.check_output(["mdconfig", "-a", "-t", "malloc", "-s", "1m"], text=True).strip()
+        try:
+            self.assertTrue(Path("/dev", new_device).exists())
+            # Resolve the installed selection record through the live jail's actual image path.
+            live_root = subprocess.check_output(["jls", "-j", "fba_" + self.id.removeprefix("org.r-freebsd."), "path"], text=True).strip()
+            self.assertFalse((Path(live_root) / "dev" / new_device).exists(), "hot-plugged disk leaked into app devfs")
+        finally:
+            subprocess.run(["mdconfig", "-d", "-u", new_device.removeprefix("md")], check=True)
         self.cli("uninstall", self.id, success=False)
         self.cli("update", "--allow-unsigned", updated, success=False)
         self.cli("rollback", self.id, success=False)
@@ -363,6 +438,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(appdir.exists())
         self.assertTrue((state / "counter").exists(), "uninstall must preserve user data")
         self.assertEqual(mounts, subprocess.check_output(["mount", "-p"]))
+        self.assertEqual(devfs_sets, subprocess.check_output(["devfs", "rule", "showsets"]))
         self.assertEqual(jails, subprocess.check_output(["jls", "-n"]))
         self.assertEqual(interfaces, subprocess.check_output(["ifconfig", "-l"]))
         self.cli("uninstall", self.id, success=False)

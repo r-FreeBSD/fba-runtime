@@ -3,6 +3,7 @@
 #include <sys/sysctl.h>
 #include <netinet/in.h>
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <signal.h>
@@ -31,8 +32,42 @@ main(void)
 	    .sin_port = htons(9), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
 	if (fd != -1 && connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0)
 		return 4;
-	if (fd != -1)
-		close(fd);
+	if (fd != -1) {
+        addr.sin_addr.s_addr = htonl(0x01010101U);
+        addr.sin_port = htons(443);
+        if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0 || errno != ENETUNREACH)
+            return 15;
+        close(fd);
+    }
+    const char *gpu = getenv("FBA_GPU");
+    if (!gpu || (strcmp(gpu, "none") && strcmp(gpu, "unavailable") && strcmp(gpu, "render-nodes")))
+        return 10;
+    DIR *devices = opendir("/dev/dri");
+    if (devices) {
+        struct dirent *entry;
+        while ((entry = readdir(devices))) {
+            if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..") &&
+                (strcmp(gpu, "render-nodes") || strncmp(entry->d_name, "renderD", 7)))
+                return 11;
+        }
+        closedir(devices);
+    }
+    int null = open("/dev/null", O_WRONLY);
+    if (null == -1 || write(null, "x", 1) != 1)
+        return 12;
+    close(null);
+    DIR *dev = opendir("/dev");
+    if (!dev)
+        return 13;
+    struct dirent *node;
+    while ((node = readdir(dev))) {
+        const char *n = node->d_name;
+        if (strcmp(n, ".") && strcmp(n, "..") && strcmp(n, "null") && strcmp(n, "zero") &&
+            strcmp(n, "random") && strcmp(n, "urandom") &&
+            (strcmp(n, "dri") || strcmp(gpu, "render-nodes")))
+            return 14;
+    }
+    closedir(dev);
 	const char *home = getenv("HOME");
 	char state[256];
 	if (home == NULL || snprintf(state, sizeof(state), "%s/counter", home) >= (int)sizeof(state))
@@ -52,8 +87,8 @@ main(void)
 	fprintf(file, "%u\n", counter + 1);
 	if (fclose(file) != 0)
 		return 8;
-	printf("uid=%u jailed=1 descriptors=clean image=protected network=isolated state=%u\n",
-	    (unsigned)getuid(), counter + 1);
+	printf("uid=%u jailed=1 descriptors=clean image=protected network=isolated state=%u gpu=%s\n",
+	    (unsigned)getuid(), counter + 1, gpu);
 	fflush(stdout);
 #ifdef FBA_TEST_SLEEP
 	signal(SIGINT, SIG_IGN);
