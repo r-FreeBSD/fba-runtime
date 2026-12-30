@@ -1,0 +1,67 @@
+test_cancel_returns_no_descriptor (__main__.FilePortalTests.test_cancel_returns_no_descriptor) ... ok
+test_file_replacement_during_open_cannot_change_the_grant (__main__.FilePortalTests.test_file_replacement_during_open_cannot_change_the_grant) ... ok
+test_native_peer_credentials_match_the_connecting_uid (__main__.FilePortalTests.test_native_peer_credentials_match_the_connecting_uid) ... ok
+test_only_regular_non_symlink_files_can_be_granted (__main__.FilePortalTests.test_only_regular_non_symlink_files_can_be_granted) ... ok
+test_peer_credentials_are_checked_even_if_socket_permissions_change (__main__.FilePortalTests.test_peer_credentials_are_checked_even_if_socket_permissions_change) ... ok
+test_selected_descriptor_is_read_only_and_no_path_is_transmitted (__main__.FilePortalTests.test_selected_descriptor_is_read_only_and_no_path_is_transmitted) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.002s
+
+OK
+test_chooser_cancel_sends_no_data_and_creates_nothing (__main__.SavePortalTests.test_chooser_cancel_sends_no_data_and_creates_nothing) ... ok
+test_client_can_cancel_before_or_after_upload (__main__.SavePortalTests.test_client_can_cancel_before_or_after_upload) ... ok
+test_commit_uses_the_approved_directory_inode (__main__.SavePortalTests.test_commit_uses_the_approved_directory_inode) ... ok
+test_completed_save_is_private_exact_and_grants_no_descriptor (__main__.SavePortalTests.test_completed_save_is_private_exact_and_grants_no_descriptor) ... ok
+test_destination_created_after_consent_is_never_replaced (__main__.SavePortalTests.test_destination_created_after_consent_is_never_replaced) ... ok
+test_disconnected_or_uncommitted_upload_cleans_temporary_files (__main__.SavePortalTests.test_disconnected_or_uncommitted_upload_cleans_temporary_files) ... ok
+test_empty_and_fragmented_uploads (__main__.SavePortalTests.test_empty_and_fragmented_uploads) ... ok
+test_existing_files_links_directories_and_special_files_are_refused (__main__.SavePortalTests.test_existing_files_links_directories_and_special_files_are_refused) ... ok
+test_malformed_and_oversized_lengths_do_not_create_files (__main__.SavePortalTests.test_malformed_and_oversized_lengths_do_not_create_files) ... ok
+test_native_acl_checks_fail_closed_without_rewriting_permissions (__main__.SavePortalTests.test_native_acl_checks_fail_closed_without_rewriting_permissions) ... ok
+test_permission_modes_and_peer_denial_do_not_open_a_chooser (__main__.SavePortalTests.test_permission_modes_and_peer_denial_do_not_open_a_chooser) ... ok
+test_post_publish_failure_keeps_a_complete_file_for_recovery (__main__.SavePortalTests.test_post_publish_failure_keeps_a_complete_file_for_recovery) ... ok
+test_temporary_name_collision_does_not_remove_existing_entry (__main__.SavePortalTests.test_temporary_name_collision_does_not_remove_existing_entry) ... ok
+test_untrusted_parent_paths_and_shared_folders_are_refused (__main__.SavePortalTests.test_untrusted_parent_paths_and_shared_folders_are_refused) ... ok
+test_upload_deadline_cleans_incomplete_file (__main__.SavePortalTests.test_upload_deadline_cleans_incomplete_file) ... ok
+test_write_and_publish_failures_do_not_leave_partial_exports (__main__.SavePortalTests.test_write_and_publish_failures_do_not_leave_partial_exports) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 0.114s
+
+OK
+test_archive_preserves_layout_and_is_repeatable (__main__.BuildTests.test_archive_preserves_layout_and_is_repeatable) ... ok
+test_directory_resources_keep_layout_and_internal_file_aliases (__main__.BuildTests.test_directory_resources_keep_layout_and_internal_file_aliases) ... ok
+test_directory_resources_reject_escaping_and_directory_aliases_and_special_files (__main__.BuildTests.test_directory_resources_reject_escaping_and_directory_aliases_and_special_files) ... ok
+test_duplicate_destination_does_not_overwrite_input (__main__.BuildTests.test_duplicate_destination_does_not_overwrite_input) ... ok
+test_empty_directory_cannot_hide_an_invalid_resource_target (__main__.BuildTests.test_empty_directory_cannot_hide_an_invalid_resource_target) ... ok
+test_freebsd_static_elf_diagnostics_are_accepted_but_other_errors_are_not (__main__.BuildTests.test_freebsd_static_elf_diagnostics_are_accepted_but_other_errors_are_not) ... ok
+test_image_paths_cannot_escape_or_replace_runtime_metadata (__main__.BuildTests.test_image_paths_cannot_escape_or_replace_runtime_metadata) ... ok
+test_library_aliases_share_one_canonical_object (__main__.BuildTests.test_library_aliases_share_one_canonical_object) ... ok
+test_unresolved_library_fails_closed (__main__.BuildTests.test_unresolved_library_fails_closed) ... ok
+test_bus_addresses_are_local_and_single (__main__.DesktopPolicyTests.test_bus_addresses_are_local_and_single) ... ok
+test_notifications_and_accessibility_never_grant_a_broad_bus (__main__.DesktopPolicyTests.test_notifications_and_accessibility_never_grant_a_broad_bus) ... ok
+test_policy_comes_from_the_authorized_helper_and_is_strictly_typed (__main__.DesktopPolicyTests.test_policy_comes_from_the_authorized_helper_and_is_strictly_typed) ... ok
+test_gui_refuses_root (__main__.GuiBoundaryTests.test_gui_refuses_root) ... ok
+test_gui_rejects_invalid_app_id_before_starting_processes (__main__.GuiBoundaryTests.test_gui_rejects_invalid_app_id_before_starting_processes) ... ok
+test_gui_requires_an_existing_desktop (__main__.GuiBoundaryTests.test_gui_requires_an_existing_desktop) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.014s
+
+OK
+test_config_symlink_cannot_redirect_installation_outside_stage (__main__.InstallTests.test_config_symlink_cannot_redirect_installation_outside_stage) ... ok
+test_repeated_ordinary_stage_replaces_readonly_config_without_host_writes (__main__.InstallTests.test_repeated_ordinary_stage_replaces_readonly_config_without_host_writes) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.550s
+
+OK
+test_local_action_staging_does_not_recurse_or_overwrite_existing_paths (__main__.ActionTests.test_local_action_staging_does_not_recurse_or_overwrite_existing_paths) ... ok
+test_recipe_and_package_and_library_inputs (__main__.ActionTests.test_recipe_and_package_and_library_inputs) ... ok
+test_staging_refuses_output_symlink (__main__.ActionTests.test_staging_refuses_output_symlink) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.005s
+
+OK

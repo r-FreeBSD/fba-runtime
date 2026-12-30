@@ -2,7 +2,7 @@
 set -eu
 
 : "${PREFIX:=/usr/local}"
-: "${VERSION:=0.4.3}"
+: "${VERSION:=0.4.4}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/fba-package.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 mkdir -p "$work/root" dist
@@ -48,9 +48,12 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) share/doc/fba-runtime/GETTING-STARTED.md
 @(root,wheel,0444) share/doc/fba-runtime/GITHUB-ACTION.md
 @(root,wheel,0444) share/doc/fba-runtime/INSTALL-VALIDATION.md
+@(root,wheel,0444) share/doc/fba-runtime/SAVE-AS.md
+@(root,wheel,0444) share/doc/fba-runtime/SAVE-AS-VALIDATION.md
 @(root,wheel,0444) share/doc/fba-runtime/images/README.md
 @(root,wheel,0444) share/doc/fba-runtime/images/hello-world.png
 @(root,wheel,0444) share/doc/fba-runtime/images/native-language-demo.png
+@(root,wheel,0444) share/doc/fba-runtime/images/save-as-dialog.png
 @(root,wheel,0444) share/doc/fba-runtime/HELLO-UI.md
 @(root,wheel,0444) share/licenses/fba-runtime/LICENSE
 @(root,wheel,0444) share/examples/fba-runtime/doas.conf.sample

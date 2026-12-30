@@ -160,9 +160,12 @@ already installed app.
 - **File opening:** the graphical sample asks you to choose a file in a host
   dialog. It receives only that approved read-only file.
 
-Apps can save files in their private app storage today. Saving to a chosen host
-folder, such as Pictures, needs a Save As portal that is not implemented yet;
-the current file-opening dialog grants read-only access.
+Apps can save files in their private app storage without sharing host files.
+With the separate `file-save` permission, [Save As](SAVE-AS.md) lets you choose
+a host folder and a new filename for each export. Only the completed file is
+saved; the app gains no folder access. Existing files are never replaced, and
+this first version accepts files up to 64 MiB. Try **Save greeting as…** in the
+Hello World UI. Cancel creates no file.
 
 FBA does not replace host firewall rules, enable PF or turn on forwarding for
 you. Do not disable or replace your firewall to make an example run. Ask the

@@ -35,3 +35,20 @@ Hello World UI data and its counter of 11 were retained.
 
 This is a console-language demonstration, not a GUI/toolkit or production
 sandbox security qualification.
+
+## save-as-dialog.png
+
+SHA-256: `853caf6371f8e926aa1b8fda95d75d59d467756d1b8017b458d7208d5ea068e4`.
+
+Fresh native GTK chooser capture on 2026-12-30, FreeBSD 15.1-RELEASE amd64,
+installed runtime 0.4.4 code and the Rust Hello World 0.4.0 sample. The sample
+runs as ordinary UID 1001 under the separate offline test ID
+`org.r-freebsd.SaveDemo`, in an isolated Wayland compositor with software graphics.
+The host chooser runs as the same ordinary account. Its title names that app;
+the selected location and files are synthetic test fixtures.
+
+Captured directly from the native chooser window and its xfwm4 frame on an
+isolated Xvfb display with private credentials. No image editing or mockup was
+used. Keyboard Space/Escape, cancellation, existing-name refusal and a confirmed
+new-file export were exercised. The final output contained the expected greeting,
+was owned by UID 1001 with mode 0600, and had no leftover upload temporary files.

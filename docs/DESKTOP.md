@@ -17,6 +17,7 @@ For a Wayland application:
   "devices": ["wayland"],
   "desktop": {
     "file-open": true,
+    "file-save": true,
     "notifications": true,
     "accessibility": true
   }
@@ -75,12 +76,24 @@ non-writable directory aliases such as FreeBSD `/home` are supported.
 A file descriptor grants continuing read access to that file until the app closes
 it or exits; it is not a snapshot or a revocable permission. Apps with internet
 access can transmit selected data. This initial FBA-specific capability broker
-provides open/read only: save, URI opening, print, clipboard, screenshot,
-screencast and full XDG portal integration remain separate work.
+provides open/read and a separate save transaction. URI opening, print, clipboard,
+screenshot, screencast and full XDG portal integration remain separate work.
 
 Do not forward `org.freedesktop.portal.Desktop` directly to the host: upstream
 portals need an FBA app identity and permission backend, or can mistake the proxy
 for an unrestricted host application. The current filtered bus does not expose it.
+
+## Save As consent
+
+With the separate `file-save` permission, the ordinary-user broker opens a host
+Save As dialog for each request. It creates a new file in the user-selected
+location after receiving a complete, explicitly committed upload. The app
+receives no folder, path or writable host-file descriptor. Existing entries are
+never overwritten. The initial limits are 64 MiB and five minutes per upload.
+Cancellation and disconnection before commit leave the destination untouched.
+See [Save As](SAVE-AS.md) for user steps, the language-independent stream
+protocol, failure recovery and native tests. Opening files does not authorize
+saving; saving does not authorize opening files.
 
 ## Filtered D-Bus and accessibility
 

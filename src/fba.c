@@ -72,6 +72,7 @@ typedef struct {
 	bool audio_record;
 	bool camera;
 	bool file_open;
+	bool file_save;
 	bool notifications;
 	bool accessibility;
 } Manifest;
@@ -411,6 +412,7 @@ parse_manifest(const char *data, size_t len, Manifest *m)
 			}
 			bool value = ucl_object_toboolean(item);
 			if (!strcmp(key, "file-open")) m->file_open = value;
+			else if (!strcmp(key, "file-save")) m->file_save = value;
 			else if (!strcmp(key, "notifications")) m->notifications = value;
 			else if (!strcmp(key, "accessibility")) m->accessibility = value;
 			else {
@@ -418,7 +420,7 @@ parse_manifest(const char *data, size_t len, Manifest *m)
 				goto fail;
 			}
 		}
-		if (!m->gui && (m->file_open || m->notifications || m->accessibility)) {
+		if (!m->gui && (m->file_open || m->file_save || m->notifications || m->accessibility)) {
 			fprintf(stderr, "Desktop mediation requires a graphical app\n");
 			goto fail;
 		}
@@ -720,8 +722,8 @@ print_info(const Manifest *m, const char *bundle)
 	    m->network ? "yes" : "no");
 	printf("GPU permission: %s\n", m->gpu ? "render nodes (optional)" : "none");
 	printf("Display permission: %s\n", m->wayland ? "isolated Wayland" : m->gui ? "dedicated nested X11 (legacy)" : "none");
-	printf("Desktop: file-open=%s notifications=%s accessibility=%s\n",
-		m->file_open ? "ask" : "off", m->notifications ? "filtered" : "off", m->accessibility ? "filtered" : "off");
+	printf("Desktop: file-open=%s file-save=%s notifications=%s accessibility=%s\n",
+		m->file_open ? "ask" : "off", m->file_save ? "ask" : "off", m->notifications ? "filtered" : "off", m->accessibility ? "filtered" : "off");
 	printf("Media: audio-playback=%s audio-record=%s camera=%s\n",
 		m->audio_playback ? "permitted" : "off", m->audio_record ? "permitted" : "off", m->camera ? "permitted" : "off");
 	if (bundle != NULL && stat(bundle, &st) == 0)
@@ -1462,7 +1464,7 @@ prepare_gui(const char *root, const char *state, const char *token, uid_t uid, c
 	struct { const char *name; bool required; bool regular; } endpoints[] = {
 		{ "ready", true, true }, { "wayland-1", m->wayland, false },
 		{ "X0", !m->wayland, false }, { "authority", !m->wayland, true },
-		{ "portal", m->file_open, false }, { "bus", m->notifications || m->accessibility, false },
+		{ "portal", m->file_open, false }, { "save-portal", m->file_save, false }, { "bus", m->notifications || m->accessibility, false },
 		{ "a11y", m->accessibility, false }
 	};
 	bool ready = false;
@@ -1546,9 +1548,9 @@ run_app(const char *id, const char *username, const char *gui_token)
 	if (!prepare_state(id, pw, root, state_source, state_target))
 		goto cleanup;
 	if (m.gui) {
-		printf("FBA_SESSION {\"id\":\"%s\",\"uid\":%u,\"wayland\":%s,\"gpu\":%s,\"file_open\":%s,\"notifications\":%s,\"accessibility\":%s}\n",
+		printf("FBA_SESSION {\"id\":\"%s\",\"uid\":%u,\"wayland\":%s,\"gpu\":%s,\"file_open\":%s,\"file_save\":%s,\"notifications\":%s,\"accessibility\":%s}\n",
 			m.id, (unsigned)pw->pw_uid, m.wayland ? "true" : "false", m.gpu ? "true" : "false",
-			m.file_open ? "true" : "false", m.notifications ? "true" : "false", m.accessibility ? "true" : "false");
+			m.file_open ? "true" : "false", m.file_save ? "true" : "false", m.notifications ? "true" : "false", m.accessibility ? "true" : "false");
 		if (fflush(stdout) != 0 || (desktop_lifetime = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3)) == -1 ||
 			dup2(STDERR_FILENO, STDOUT_FILENO) == -1 ||
 			!prepare_gui(root, state_source, gui_token, pw->pw_uid, &m))
@@ -1619,6 +1621,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 			envp[n++] = "XAUTHORITY=/.fba-x11/authority";
 			envp[n++] = "LIBGL_DRI3_DISABLE=1";
 		}
+		envp[n++] = m.file_save ? "FBA_SAVE_PORTAL_SOCKET=/.fba-session/save-portal" : "FBA_SAVE_PORTAL_SOCKET=";
 		envp[n++] = m.file_open ? "FBA_PORTAL_SOCKET=/.fba-session/portal" : "FBA_PORTAL_SOCKET=";
 		envp[n++] = (m.notifications || m.accessibility) ? "DBUS_SESSION_BUS_ADDRESS=unix:path=/.fba-session/bus" : "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent";
 		envp[n++] = m.accessibility ? "AT_SPI_BUS_ADDRESS=unix:path=/.fba-session/a11y" : "AT_SPI_BUS_ADDRESS=unix:path=/nonexistent";

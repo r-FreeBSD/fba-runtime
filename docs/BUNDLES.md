@@ -88,7 +88,7 @@ Host filesystem grants remain unsupported. Accepted device permissions are
 `audio-record`, and `camera`. `wayland` and `nested-x11` are mutually exclusive.
 Both use the ordinary-user graphical launcher; Wayland is preferred.
 The optional `permissions.desktop` object accepts explicit boolean keys
-`file-open`, `notifications`, and `accessibility`, defaulting to false. These
+`file-open`, `file-save`, `notifications`, and `accessibility`, defaulting to false. These
 require a graphical transport. Unknown keys and malformed values are rejected.
 See [DESKTOP.md](DESKTOP.md) for the exact capabilities and consent protocol.
 

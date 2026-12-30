@@ -56,7 +56,7 @@ def session_config(helper, app_id):
     if not line.startswith(b"FBA_SESSION ") or len(line) > 8192:
         raise RuntimeError("The authorized helper did not provide a session policy")
     policy = json.loads(line[len(b"FBA_SESSION "):])
-    flags = ("wayland", "gpu", "file_open", "notifications", "accessibility")
+    flags = ("wayland", "gpu", "file_open", "file_save", "notifications", "accessibility")
     if (not isinstance(policy, dict) or policy.get("id") != app_id
             or policy.get("uid") != os.getuid()
             or any(type(policy.get(flag)) is not bool for flag in flags)):
@@ -204,11 +204,14 @@ def launch(app_id):
             processes.append(proxy_bus(os.environ.get("DBUS_SESSION_BUS_ADDRESS"), session / "bus", notifications=policy["notifications"], a11y_status=policy["accessibility"]))
         if policy["accessibility"]:
             processes.append(proxy_bus(a11y_address(), session / "a11y", accessibility=True))
-        if policy["file_open"]:
-            portal = desktop_process([str(PREFIX / "bin/python3"), str(PREFIX / "libexec/fba-portal.py"),
-                                       app_id, str(session / "portal")], env=dict(os.environ, GTK_USE_PORTAL="0"))
-            processes.append(portal)
-            ready(portal, lambda: (session / "portal").exists(), "The file consent broker could not start")
+        for flag, endpoint, arguments in (("file_open", "portal", []),
+                                          ("file_save", "save-portal", ["--save"])):
+            if policy[flag]:
+                portal = desktop_process([str(PREFIX / "bin/python3"), str(PREFIX / "libexec/fba-portal.py"),
+                                           app_id, str(session / endpoint), *arguments],
+                                          env=dict(os.environ, GTK_USE_PORTAL="0"))
+                processes.append(portal)
+                ready(portal, lambda: (session / endpoint).exists(), "The file consent broker could not start")
         if any(process.poll() is not None for process in processes):
             raise RuntimeError("A private desktop service stopped during setup")
         (session / "ready").touch(mode=0o600, exist_ok=False)
