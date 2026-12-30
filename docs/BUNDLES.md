@@ -68,14 +68,21 @@ Duplicate keys are rejected and UCL include macros are disabled. The existing
 libucl parser also accepts its configuration syntax; authors should emit JSON
 for interoperability. Network permission must be an explicit boolean, but a
 true value requires the scoped PF backend described in [NETWORK.md](NETWORK.md).
-Host filesystem grants remain unsupported. `inherited-terminal`, `nested-x11`,
-and optional `gpu` are the accepted device permissions. `nested-x11` requires the
-ordinary-user graphical launcher, which provisions a dedicated display proxy,
-private display authority, and only null/zero/random device nodes. The SDK adds
-an image `/tmp/.X11-unix` symlink to the runtime's reserved `/.fba-x11` path.
-There is no host desktop cookie, session bus, or unrestricted X socket. GPU access
-is a separate render-node permission, with software fallback if unavailable.
-`dev/dri` and its contents are reserved for runtime-created nodes.
+Host filesystem grants remain unsupported. Accepted device permissions are
+`inherited-terminal`, `nested-x11`, `wayland`, `gpu`, `audio-playback`,
+`audio-record`, and `camera`. `wayland` and `nested-x11` are mutually exclusive.
+Both use the ordinary-user graphical launcher; Wayland is preferred.
+The optional `permissions.desktop` object accepts explicit boolean keys
+`file-open`, `notifications`, and `accessibility`, defaulting to false. These
+require a graphical transport. Unknown keys and malformed values are rejected.
+See [DESKTOP.md](DESKTOP.md) for the exact capabilities and consent protocol.
+
+The app receives private display/bus sockets only; no host display cookie,
+compositor control socket or unrestricted session/system bus is granted.
+GPU and media permissions expose only approved character nodes already accessible
+to the caller. All contents below `dev/` are reserved for runtime-created nodes;
+a bundle may contain an empty `dev` directory. Legacy X11 recipes retain their
+private `/.fba-x11` alias. Wayland recipes use `/.fba-session` without X11 sockets.
 
 From the directory containing `image/`, bundle it without privileges:
 

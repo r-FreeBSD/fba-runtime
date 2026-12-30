@@ -2,7 +2,7 @@
   "app": {
     "id": "org.r-freebsd.HelloUI",
     "name": "Hello World",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "summary": "A native Rust Hello World UI packaged for FreeBSD",
     "command": "/app/hello-ui",
     "license_file": "LICENSE",
@@ -10,9 +10,16 @@
       "network": true,
       "filesystem": [],
       "devices": [
-        "nested-x11",
-        "gpu"
-      ]
+        "wayland",
+        "gpu",
+        "audio-playback",
+        "camera"
+      ],
+      "desktop": {
+        "file-open": true,
+        "notifications": true,
+        "accessibility": true
+      }
     }
   },
   "build": {
@@ -24,21 +31,18 @@
     ],
     "binary": "target/release/fba-hello-ui",
     "libraries": [
-      "/usr/local/lib/libxcb.so",
-      "/usr/local/lib/libX11.so.6",
-      "/usr/local/lib/libXcursor.so.1",
-      "/usr/local/lib/libXi.so.6",
-      "/usr/local/lib/libXrandr.so.2",
-      "/usr/local/lib/libxkbcommon-x11.so.0",
       "/usr/local/lib/libGL.so.1",
-      "/usr/local/lib/libGLX_mesa.so.0",
       "/usr/local/lib/dri/swrast_dri.so",
       "/usr/local/lib/libEGL.so.1",
       "/usr/local/lib/libEGL_mesa.so.0",
       "/usr/local/lib/libgbm.so.1",
       "/usr/local/lib/dri/iris_dri.so",
       "/usr/local/lib/dri/radeonsi_dri.so",
-      "/usr/local/lib/dri/virtio_gpu_dri.so"
+      "/usr/local/lib/dri/virtio_gpu_dri.so",
+      "/usr/local/lib/libwayland-client.so.0",
+      "/usr/local/lib/libwayland-cursor.so.0",
+      "/usr/local/lib/libwayland-egl.so.1",
+      "/usr/local/lib/libxkbcommon.so.0"
     ],
     "resources": [
       {
@@ -166,34 +170,6 @@
         "target": "licenses/SUPPLEMENTAL-SOURCES.md"
       },
       {
-        "source": "/usr/local/lib/X11/locale/locale.alias",
-        "target": "usr/local/lib/X11/locale/locale.alias"
-      },
-      {
-        "source": "/usr/local/lib/X11/locale/locale.dir",
-        "target": "usr/local/lib/X11/locale/locale.dir"
-      },
-      {
-        "source": "/usr/local/lib/X11/locale/compose.dir",
-        "target": "usr/local/lib/X11/locale/compose.dir"
-      },
-      {
-        "source": "/usr/local/lib/X11/locale/C/Compose",
-        "target": "usr/local/lib/X11/locale/C/Compose"
-      },
-      {
-        "source": "/usr/local/lib/X11/locale/C/XLC_LOCALE",
-        "target": "usr/local/lib/X11/locale/C/XLC_LOCALE"
-      },
-      {
-        "source": "/usr/local/lib/X11/locale/en_US.UTF-8/Compose",
-        "target": "usr/local/lib/X11/locale/en_US.UTF-8/Compose"
-      },
-      {
-        "source": "/usr/local/lib/X11/locale/en_US.UTF-8/XLC_LOCALE",
-        "target": "usr/local/lib/X11/locale/en_US.UTF-8/XLC_LOCALE"
-      },
-      {
         "source": "/usr/bin/fetch",
         "target": "usr/bin/fetch"
       },
@@ -224,6 +200,34 @@
       {
         "source": "/etc/services",
         "target": "etc/services"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/locale.alias",
+        "target": "usr/local/lib/X11/locale/locale.alias"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/locale.dir",
+        "target": "usr/local/lib/X11/locale/locale.dir"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/compose.dir",
+        "target": "usr/local/lib/X11/locale/compose.dir"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/C/Compose",
+        "target": "usr/local/lib/X11/locale/C/Compose"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/C/XLC_LOCALE",
+        "target": "usr/local/lib/X11/locale/C/XLC_LOCALE"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/en_US.UTF-8/Compose",
+        "target": "usr/local/lib/X11/locale/en_US.UTF-8/Compose"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/en_US.UTF-8/XLC_LOCALE",
+        "target": "usr/local/lib/X11/locale/en_US.UTF-8/XLC_LOCALE"
       }
     ]
   }

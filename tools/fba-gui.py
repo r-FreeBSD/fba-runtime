@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Launch an installed GUI bundle using a private, authenticated nested X display."""
+"""Launch one app with private display, filtered buses and explicit desktop mediation."""
+import json
 import os
 from pathlib import Path
 import re
+import resource
 import secrets
+import selectors
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -28,6 +32,11 @@ def stop(process):
         process.wait(timeout=5)
 
 
+def desktop_process(arguments, **options):
+    return subprocess.Popen([str(PREFIX / "libexec/fba-session-child"), *arguments],
+                            start_new_session=True, **options)
+
+
 def ready(process, condition, message, seconds=15):
     deadline = time.monotonic() + seconds
     while not condition():
@@ -38,64 +47,182 @@ def ready(process, condition, message, seconds=15):
         time.sleep(0.05)
 
 
+def session_config(helper, app_id):
+    with selectors.DefaultSelector() as selector:
+        selector.register(helper.stdout, selectors.EVENT_READ)
+        if not selector.select(timeout=300):
+            raise RuntimeError("Native authorization timed out")
+    line = helper.stdout.readline(8193)
+    if not line.startswith(b"FBA_SESSION ") or len(line) > 8192:
+        raise RuntimeError("The authorized helper did not provide a session policy")
+    policy = json.loads(line[len(b"FBA_SESSION "):])
+    flags = ("wayland", "gpu", "file_open", "notifications", "accessibility")
+    if (not isinstance(policy, dict) or policy.get("id") != app_id
+            or policy.get("uid") != os.getuid()
+            or any(type(policy.get(flag)) is not bool for flag in flags)):
+        raise ValueError("Invalid authorized session policy")
+    return policy
+
+
+def local_bus(address):
+    if not isinstance(address, str) or not re.fullmatch(r"unix:path=/[^;,\n\x00]+(?:,guid=[0-9a-f]+)?", address):
+        raise ValueError("A local Unix D-Bus address is required")
+    return address
+
+
+def bus_rules(accessibility=False, notifications=True):
+    if not accessibility:
+        base = "org.freedesktop.Notifications"
+        path = "/org/freedesktop/Notifications"
+        if not notifications:
+            return []
+        return [f"--call={base}={base}.{method}@{path}" for method in
+                ("Notify", "CloseNotification", "GetCapabilities", "GetServerInformation")] + [
+                    f"--broadcast={base}={base}.NotificationClosed@{path}",
+                    f"--broadcast={base}={base}.ActionInvoked@{path}"]
+    base = "org.a11y.atspi.Registry"
+    # AT-SPI needs peer discovery, but only these Registry methods are callable.
+    rules = ["--sloppy-names"]
+    for member in ("EventListenerRegistered", "EventListenerDeregistered"):
+        rules.append(f"--broadcast={base}=org.a11y.atspi.Registry.{member}@/org/a11y/atspi/registry")
+    for member in ("Embed", "Unembed"):
+        rules.append(f"--call={base}=org.a11y.atspi.Socket.{member}@/org/a11y/atspi/accessible/root")
+    rules.append(f"--call={base}=org.a11y.atspi.Registry.GetRegisteredEvents@/org/a11y/atspi/registry")
+    return rules
+
+
+def a11y_address():
+    if os.environ.get("AT_SPI_BUS_ADDRESS"):
+        return local_bus(os.environ["AT_SPI_BUS_ADDRESS"])
+    import gi
+    from gi.repository import Gio, GLib
+    connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    result = connection.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress",
+                                  None, GLib.VariantType.new("(s)"), Gio.DBusCallFlags.NONE, 10000, None)
+    return local_bus(result.unpack()[0])
+
+
+def proxy_bus(address, path, accessibility=False, notifications=True, a11y_status=False):
+    command = PREFIX / "bin/xdg-dbus-proxy"
+    rules = bus_rules(accessibility, notifications)
+    if a11y_status:
+        rules += [f"--call=org.a11y.Bus=org.freedesktop.DBus.Properties.{method}@/org/a11y/bus" for method in ("Get", "GetAll")]
+        rules.append("--broadcast=org.a11y.Bus=org.freedesktop.DBus.Properties.PropertiesChanged@/org/a11y/bus")
+    process = desktop_process([str(command), local_bus(address), str(path), "--filter", *rules])
+    try:
+        ready(process, path.exists, "The filtered D-Bus proxy could not start")
+        path.chmod(0o600)
+        return process
+    except BaseException:
+        stop(process)
+        raise
+
+
+def has_render_node():
+    for path in sorted(Path("/dev/dri").glob("renderD*")):
+        if re.fullmatch(r"renderD[0-9]+", path.name):
+            try:
+                fd = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
+            except OSError:
+                continue
+            os.close(fd)
+            return True
+    return False
+
+
 def launch(app_id):
     if os.geteuid() == 0:
         raise ValueError("Launch the UI as your ordinary desktop account")
     if not re.fullmatch(r"org\.r-freebsd\.[A-Za-z0-9][A-Za-z0-9.-]*", app_id):
         raise ValueError("Invalid app ID")
-    if not os.environ.get("DISPLAY"):
-        raise ValueError("An active X11 desktop is required for the nested display")
-    for command in ("Xephyr", "socat", "xauth", "doas"):
-        if not (PREFIX / "bin" / command).is_file():
-            raise ValueError(f"Required host tool is unavailable: {command}")
-    xephyr = proxy = helper = None
+    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        raise ValueError("An active X11 or Wayland desktop is required")
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    helper = None
+    processes = []
     session = None
+    compositor_work = None
     token = secrets.token_hex(16)
     state = Path("/var/db/fba/data") / str(os.getuid()) / app_id
+    previous_umask = os.umask(0o077)
     try:
-        with tempfile.TemporaryDirectory(prefix="fba-display-") as temp:
-            work = Path(temp)
-            authority = work / "authority"
+        helper = subprocess.Popen([str(PREFIX / "bin/doas"), str(PREFIX / "libexec/fba-run-helper"),
+                                   "--gui", token, app_id], stdout=subprocess.PIPE)
+        # Policy arrives from the locked, authorized helper before any image code runs.
+        policy = session_config(helper, app_id)
+        session = state / (("session-" if policy["wayland"] else "x11-") + token)
+        session.mkdir(mode=0o700)
+        if policy["wayland"]:
+            compositor_work = Path(tempfile.mkdtemp(prefix="fba-compositor-", dir="/tmp"))
+            config = compositor_work / "config"
+            config.write_text('xwayland disable\ndefault_border none\ndefault_floating_border none\nfocus_follows_mouse no\nfor_window [app_id=".*"] fullscreen enable\n')
+            runtime_link = compositor_work / "runtime"
+            runtime_link.symlink_to(session, target_is_directory=True)
+            environment = dict(os.environ, XDG_RUNTIME_DIR=str(runtime_link),
+                               SWAYSOCK=str(compositor_work / "control"),
+                               WLR_BACKENDS="wayland" if os.environ.get("WAYLAND_DISPLAY") else "x11",
+                               WLR_RENDERER="gles2" if policy["gpu"] and has_render_node() else "pixman")
+            if environment.get("WAYLAND_DISPLAY") and not environment["WAYLAND_DISPLAY"].startswith("/"):
+                runtime = os.environ.get("XDG_RUNTIME_DIR")
+                if not runtime or not Path(runtime).is_absolute():
+                    raise ValueError("The parent Wayland runtime directory must be absolute")
+                environment["WAYLAND_DISPLAY"] = str(Path(runtime) / environment["WAYLAND_DISPLAY"])
+            display = desktop_process([str(PREFIX / "bin/sway"), "--config", str(config)], env=environment)
+            processes.append(display)
+            socket = session / "wayland-1"
+            ready(display, socket.exists, "The isolated Wayland compositor could not start")
+            socket.chmod(0o600)
+            if not (compositor_work / "control").is_socket() or any(
+                    stat.S_ISSOCK(path.lstat().st_mode) and path.name != "wayland-1" for path in session.iterdir()):
+                raise RuntimeError("The compositor control socket is not isolated")
+        else:
+            if not os.environ.get("DISPLAY"):
+                raise ValueError("Legacy nested X11 requires an X11 desktop")
+            authority = session / "authority"
             authority.touch(mode=0o600)
             subprocess.run([str(PREFIX / "bin/xauth"), "-f", str(authority)],
-                           input=f"add :0 . {secrets.token_hex(16)}\n", text=True,
-                           check=True, stdout=subprocess.DEVNULL)
+                           input=f"add :0 . {secrets.token_hex(16)}\n", text=True, check=True, stdout=subprocess.DEVNULL)
             entries = subprocess.check_output([str(PREFIX / "bin/xauth"), "-f", str(authority), "nlist"], text=True)
-            wildcard = "\n".join("ffff" + entry[4:] for entry in entries.splitlines()) + "\n"
             subprocess.run([str(PREFIX / "bin/xauth"), "-f", str(authority), "nmerge", "-"],
-                           input=wildcard, text=True, check=True)
-            with (work / "display").open("w+b") as display:
-                xephyr = subprocess.Popen([str(PREFIX / "bin/Xephyr"), "-displayfd", str(display.fileno()),
+                           input="\n".join("ffff" + entry[4:] for entry in entries.splitlines()) + "\n", text=True, check=True)
+            with tempfile.TemporaryFile() as number:
+                display = desktop_process([str(PREFIX / "bin/Xephyr"), "-displayfd", str(number.fileno()),
                     "-auth", str(authority), "-nolisten", "tcp", "-noreset", "-screen", "960x640",
                     "-extension", "MIT-SHM", "-title", "FBA — " + app_id],
-                    pass_fds=(display.fileno(),), start_new_session=True)
-                ready(xephyr, lambda: os.fstat(display.fileno()).st_size > 0,
-                      "The nested X server could not start")
-                display.seek(0)
-                number = display.read(32).strip()
-                if not number.isdigit() or int(number) > 65535:
+                    pass_fds=(number.fileno(),))
+                processes.append(display)
+                ready(display, lambda: os.fstat(number.fileno()).st_size > 0, "The nested X server could not start")
+                number.seek(0)
+                value = number.read(32).strip()
+                if not value.isdigit() or int(value) > 65535:
                     raise ValueError("Invalid nested display number")
-            helper = subprocess.Popen([str(PREFIX / "bin/doas"), str(PREFIX / "libexec/fba-run-helper"),
-                                       "--gui", token, app_id])
-            # Authentication can take time; the root helper creates state only after authorization.
-            ready(helper, state.is_dir, "Authorization failed or app state is unavailable", seconds=300)
-            session = state / ("x11-" + token)
-            session.mkdir(mode=0o700)
-            shutil.copyfile(authority, session / "authority")
-            (session / "authority").chmod(0o600)
-            proxy = subprocess.Popen([str(PREFIX / "bin/socat"), "UNIX-LISTEN:X0,fork,mode=0600",
-                                       "UNIX-CONNECT:/tmp/.X11-unix/X" + number.decode("ascii")],
-                                      cwd=session, start_new_session=True)
-            ready(proxy, lambda: (session / "X0").exists(), "The private display proxy could not start")
-            print(f"FBA UI: {app_id} / UID {os.getuid()} / dedicated nested X display :{number.decode('ascii')}", flush=True)
-            while helper.poll() is None:
-                if xephyr.poll() is not None or proxy.poll() is not None:
-                    raise RuntimeError("The dedicated app display closed unexpectedly")
-                time.sleep(0.1)
-            return helper.returncode
+            proxy = desktop_process([str(PREFIX / "bin/socat"), "UNIX-LISTEN:X0,fork,mode=0600",
+                "UNIX-CONNECT:/tmp/.X11-unix/X" + value.decode("ascii")], cwd=session)
+            processes.append(proxy)
+            ready(proxy, lambda: (session / "X0").exists(), "The private X11 proxy could not start")
+        if policy["notifications"] or policy["accessibility"]:
+            processes.append(proxy_bus(os.environ.get("DBUS_SESSION_BUS_ADDRESS"), session / "bus", notifications=policy["notifications"], a11y_status=policy["accessibility"]))
+        if policy["accessibility"]:
+            processes.append(proxy_bus(a11y_address(), session / "a11y", accessibility=True))
+        if policy["file_open"]:
+            portal = desktop_process([str(PREFIX / "bin/python3"), str(PREFIX / "libexec/fba-portal.py"),
+                                       app_id, str(session / "portal")], env=dict(os.environ, GTK_USE_PORTAL="0"))
+            processes.append(portal)
+            ready(portal, lambda: (session / "portal").exists(), "The file consent broker could not start")
+        if any(process.poll() is not None for process in processes):
+            raise RuntimeError("A private desktop service stopped during setup")
+        (session / "ready").touch(mode=0o600, exist_ok=False)
+        print(f"FBA UI: {app_id} / UID {os.getuid()} / {'isolated Wayland' if policy['wayland'] else 'legacy nested X11'}", flush=True)
+        while helper.poll() is None:
+            if any(process.poll() is not None for process in processes):
+                raise RuntimeError("A private desktop service closed unexpectedly")
+            time.sleep(0.1)
+        return helper.returncode
     finally:
-        stop(xephyr)
-        stop(proxy)
+        if helper is not None and helper.stdout is not None:
+            helper.stdout.close()
+        for process in reversed(processes):
+            stop(process)
         if helper is not None and helper.poll() is None:
             try:
                 helper.terminate()
@@ -107,6 +234,9 @@ def launch(app_id):
                 print("FBA helper is still active; inspect the app jail before further changes", file=sys.stderr)
         if session is not None and (helper is None or helper.poll() is not None):
             shutil.rmtree(session)
+        if compositor_work is not None:
+            shutil.rmtree(compositor_work)
+        os.umask(previous_umask)
 
 
 def main():

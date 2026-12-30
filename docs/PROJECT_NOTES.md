@@ -49,12 +49,12 @@ bundles, scoped permissions, app data, lifecycle, and desktop mediation.
 | Host networking | Scoped PF child anchors and epairs implemented; native DNS/public IPv4, private/host denial, normal/cancel cleanup and unchanged host policy tested. IPv6, concurrent app networks and broader host policies remain |
 | Per-user storage | Private persistent home implemented; add quotas, backup/export and explicit data removal; test app schema migrations and rollback compatibility |
 | Resource isolation | Add supported process/memory/CPU/storage limits and adversarial tests; shared kernel and same host UID remain part of the threat model |
-| Desktop launch and metadata | Ordinary-user nested X11 frontend implemented; native Hello World demo captured in FreeBSD software X session. .desktop/AppStream integration, icons and MIME handling remain |
-| Portals and session transport | Private authenticated per-app X11 proxy implemented without the host session cookie/socket; standard file/dialog portals, filtered D-Bus, clipboard/notifications and Wayland remain |
-| Devices and media | Optional caller-accessible DRM render nodes implemented with absent-device fallback; physical GPU and accelerated desktop transport acceptance, audio/camera/printing/input grants remain |
+| Desktop launch and metadata | Ordinary-user isolated Wayland compositor implemented; legacy nested X11 retained. Native VM demo captured. .desktop/AppStream integration, icons and MIME handling remain |
+| Portals and session transport | Read-only file consent broker, filtered notifications/AT-SPI and isolated Wayland implemented and native-tested; full XDG portals, save/URI, clipboard and PipeWire mediation remain |
+| Devices and media | Caller-accessible DRM/OSS/video nodes with directional audio permissions implemented; emulated playback/microphone denial tested. Physical GPU/camera/audio qualification and printing/input mediation remain |
 | Native host package | Native VM: ordinary-user build/package creation, root-owned package files, pkg install/use/delete; retain host package upgrade, policy preservation, supported-version matrix, and signed release provenance as gates |
 | Supported BSD desktops | Test FreeBSD desktop sessions and GhostBSD independently; other BSDs need separate backend work |
-| Release qualification | Repeat CI on the exact revision, broader app fixtures, fuzz/archive limits, recovery, independent security review, GUI accessibility and signed artifact provenance |
+| Release qualification | Repeat CI on the exact revision, broader app fixtures, fuzz/archive limits, recovery, independent security review, broader accessibility coverage and signed release provenance |
 
 ## Design constraints
 

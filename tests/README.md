@@ -68,3 +68,26 @@ devices, absence of other devices, newly attached test-disk denial, and restorat
 of the pre-existing devfs ruleset list. `FBA_TEST_NETWORK` is deliberately opt-in;
 normal CI tests unprovisioned internet refusal. Physical DRM hardware is a
 separate acceptance test.
+
+## Desktop boundaries
+
+The host-side `test_portal.py` checks safe selected-file opening, intermediate and
+leaf symlinks, special files, replacement races, read-only FD transfer,
+cancellation and peer-UID authentication. The real `getpeereid` check runs only
+on FreeBSD. `test_build.py` also checks GUI metadata and narrow D-Bus policy.
+Native privileged cases check same-UID host process signal/ptrace denial,
+ordinary-only desktop supervision, core-dump denial and directional OSS playback
+where `/dev/dsp0` exists. Host device permissions must remain unchanged.
+
+`tests/desktop-probe` is a separate Rust diagnostic for a disposable running
+sample jail. It verifies allowed notifications, hidden secret service, denied
+name ownership/host accessibility tree/settings writes, hidden host files and
+compositor control, and absence of X11 transport. Build as an ordinary account;
+run the diagnostic with the jailed app's UID and actual environment. It must
+never be included in a distributed sample FBA. Its synthetic fixture paths are
+specific to the recorded test environment. See DESKTOP-VALIDATION.md for the
+manual consent, screen-reader, scaling and frontend-death checks.
+
+Runtime dependencies for these desktop checks additionally include Sway,
+xdg-dbus-proxy, py312-pygobject and GTK3. Rust sample tests (`cargo test --locked`)
+check persistence and strict descriptor validation, including partial replies.

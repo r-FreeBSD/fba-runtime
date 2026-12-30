@@ -31,6 +31,7 @@
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/procctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -65,6 +66,13 @@ typedef struct {
 	bool network;
 	bool gui;
 	bool gpu;
+	bool wayland;
+	bool audio_playback;
+	bool audio_record;
+	bool camera;
+	bool file_open;
+	bool notifications;
+	bool accessibility;
 } Manifest;
 
 typedef struct {
@@ -80,11 +88,25 @@ typedef struct {
 } EntryList;
 
 static volatile sig_atomic_t interrupted;
+static int desktop_lifetime = -1;
 
 static void
 on_signal(int sig)
 {
 	interrupted = sig;
+}
+
+static bool
+desktop_cancelled(void)
+{
+	if (desktop_lifetime < 0) return false;
+	struct pollfd lifetime = { .fd = desktop_lifetime };
+	int result = poll(&lifetime, 1, 0);
+	if ((result < 0 && errno != EINTR) || (lifetime.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+		interrupted = SIGTERM;
+		return true;
+	}
+	return false;
 }
 
 static void
@@ -352,16 +374,53 @@ parse_manifest(const char *data, size_t len, Manifest *m)
 		fprintf(stderr, "permissions.devices must be an array\n");
 		goto fail;
 	}
+	bool x11 = false;
 	while ((item = ucl_object_iterate(array, &it, true)) != NULL) {
-		if (!copy_string(item, device, sizeof(device), "permissions.devices") ||
-		    (strcmp(device, "inherited-terminal") != 0 && strcmp(device, "nested-x11") != 0 && strcmp(device, "gpu") != 0)) {
-			fprintf(stderr, "Only inherited-terminal, nested-x11, and gpu are supported\n");
+		if (!copy_string(item, device, sizeof(device), "permissions.devices"))
+			goto fail;
+		if (!strcmp(device, "nested-x11")) x11 = true;
+		else if (!strcmp(device, "wayland")) m->wayland = true;
+		else if (!strcmp(device, "gpu")) m->gpu = true;
+		else if (!strcmp(device, "audio-playback")) m->audio_playback = true;
+		else if (!strcmp(device, "audio-record")) m->audio_record = true;
+		else if (!strcmp(device, "camera")) m->camera = true;
+		else if (strcmp(device, "inherited-terminal")) {
+			fprintf(stderr, "Unsupported device permission\n");
 			goto fail;
 		}
-		if (strcmp(device, "nested-x11") == 0)
-			m->gui = true;
-		if (strcmp(device, "gpu") == 0)
-			m->gpu = true;
+	}
+	m->gui = x11 || m->wayland;
+	if (x11 && m->wayland) {
+		fprintf(stderr, "Choose one display transport\n");
+		goto fail;
+	}
+	const ucl_object_t *desktop = field(permissions, "desktop");
+	if (desktop) {
+		if (ucl_object_type(desktop) != UCL_OBJECT) {
+			fprintf(stderr, "permissions.desktop must be an object\n");
+			goto fail;
+		}
+		it = NULL;
+		while ((item = ucl_object_iterate(desktop, &it, true)) != NULL) {
+			size_t key_length;
+			const char *key = ucl_object_keyl(item, &key_length);
+			if (!key || strlen(key) != key_length || ucl_object_type(item) != UCL_BOOLEAN) {
+				fprintf(stderr, "Desktop permissions must be explicit booleans\n");
+				goto fail;
+			}
+			bool value = ucl_object_toboolean(item);
+			if (!strcmp(key, "file-open")) m->file_open = value;
+			else if (!strcmp(key, "notifications")) m->notifications = value;
+			else if (!strcmp(key, "accessibility")) m->accessibility = value;
+			else {
+				fprintf(stderr, "Unsupported desktop permission\n");
+				goto fail;
+			}
+		}
+		if (!m->gui && (m->file_open || m->notifications || m->accessibility)) {
+			fprintf(stderr, "Desktop mediation requires a graphical app\n");
+			goto fail;
+		}
 	}
 	ucl_object_unref((ucl_object_t *)top);
 	ucl_parser_free(parser);
@@ -449,8 +508,7 @@ validate_archive(int fd, Manifest *manifest, EntryList *list)
 			fprintf(stderr, "Unsafe archive path rejected\n");
 			goto done;
 		}
-		if (strncmp(path, ".fba-", 5) == 0 || strcmp(path, "dev/dri") == 0 ||
-		    strncmp(path, "dev/dri/", 8) == 0) {
+		if (strncmp(path, ".fba-", 5) == 0 || strncmp(path, "dev/", 4) == 0) {
 			fprintf(stderr, "Archive uses a reserved runtime path\n");
 			goto done;
 		}
@@ -660,7 +718,11 @@ print_info(const Manifest *m, const char *bundle)
 	printf("Network permission: %s\nHost filesystem grants: none\n",
 	    m->network ? "yes" : "no");
 	printf("GPU permission: %s\n", m->gpu ? "render nodes (optional)" : "none");
-	printf("Display permission: %s\n", m->gui ? "dedicated nested X11" : "none");
+	printf("Display permission: %s\n", m->wayland ? "isolated Wayland" : m->gui ? "dedicated nested X11 (legacy)" : "none");
+	printf("Desktop: file-open=%s notifications=%s accessibility=%s\n",
+		m->file_open ? "ask" : "off", m->notifications ? "filtered" : "off", m->accessibility ? "filtered" : "off");
+	printf("Media: audio-playback=%s audio-record=%s camera=%s\n",
+		m->audio_playback ? "permitted" : "off", m->audio_record ? "permitted" : "off", m->camera ? "permitted" : "off");
 	if (bundle != NULL && stat(bundle, &st) == 0)
 		printf("Bundle image: %s (%lld bytes)\n", bundle, (long long)st.st_size);
 	if (m->package_manifest[0] != '\0')
@@ -1304,6 +1366,7 @@ wait_child(pid_t pid)
 {
 	int wstatus;
 	for (;;) {
+		desktop_cancelled();
 		if (interrupted)
 			kill(pid, SIGKILL);
 		pid_t result = waitpid(pid, &wstatus, WNOHANG);
@@ -1354,6 +1417,11 @@ run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gi
 			perror("enter app sandbox and drop credentials");
 			_exit(EX_NOPERM);
 		}
+		struct rlimit core = { 0, 0 };
+		if (setrlimit(RLIMIT_CORE, &core) == -1) {
+			perror("disable sandbox core dumps");
+			_exit(EX_OSERR);
+		}
 		char *argv[] = { (char *)m->command, NULL };
 		execve(m->command, argv, envp);
 		perror(m->command);
@@ -1374,45 +1442,48 @@ valid_gui_token(const char *token)
 }
 
 static bool
-prepare_gui(const char *root, const char *state, const char *token, uid_t uid)
+prepare_gui(const char *root, const char *state, const char *token, uid_t uid, const Manifest *m)
 {
-	char session[PATH_MAX], socket_path[PATH_MAX], authority[PATH_MAX];
-	char link[PATH_MAX], target[80], devdir[PATH_MAX];
+	char session[PATH_MAX], path[PATH_MAX], link[PATH_MAX], target[96];
 	struct stat st;
+	const char *prefix = m->wayland ? "session" : "x11";
 	if (!valid_gui_token(token) ||
-	    snprintf(session, sizeof(session), "%s/x11-%s", state, token) >= (int)sizeof(session) ||
-	    snprintf(socket_path, sizeof(socket_path), "%s/X0", session) >= (int)sizeof(socket_path) ||
-	    snprintf(authority, sizeof(authority), "%s/authority", session) >= (int)sizeof(authority) ||
-	    snprintf(link, sizeof(link), "%s/.fba-x11", root) >= (int)sizeof(link) ||
-	    snprintf(devdir, sizeof(devdir), "%s/dev", root) >= (int)sizeof(devdir))
+		snprintf(session, sizeof(session), "%s/%s-%s", state, prefix, token) >= (int)sizeof(session))
 		return false;
+	struct { const char *name; bool required; bool regular; } endpoints[] = {
+		{ "ready", true, true }, { "wayland-1", m->wayland, false },
+		{ "X0", !m->wayland, false }, { "authority", !m->wayland, true },
+		{ "portal", m->file_open, false }, { "bus", m->notifications || m->accessibility, false },
+		{ "a11y", m->accessibility, false }
+	};
 	bool ready = false;
-	for (int i = 0; i < 200 && !interrupted; i++) {
-		if (lstat(session, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == uid &&
-		    (st.st_mode & 077) == 0 && lstat(socket_path, &st) == 0 &&
-		    S_ISSOCK(st.st_mode) && st.st_uid == uid && (st.st_mode & 077) == 0 &&
-		    lstat(authority, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == uid &&
-		    (st.st_mode & 077) == 0 && st.st_size > 0 && st.st_size < 4096) {
-			ready = true;
-			break;
+	for (int i = 0; i < 300 && !interrupted && !desktop_cancelled(); i++) {
+		ready = lstat(session, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == uid && (st.st_mode & 077) == 0;
+		for (size_t j = 0; ready && j < sizeof(endpoints) / sizeof(endpoints[0]); j++) {
+			if (!endpoints[j].required) continue;
+			ready = snprintf(path, sizeof(path), "%s/%s", session, endpoints[j].name) < (int)sizeof(path) &&
+				lstat(path, &st) == 0 && st.st_uid == uid && (st.st_mode & 077) == 0 &&
+				(endpoints[j].regular ? S_ISREG(st.st_mode) : S_ISSOCK(st.st_mode));
 		}
+		if (ready) break;
 		struct timespec pause = { .tv_nsec = 100000000 };
 		nanosleep(&pause, NULL);
 	}
-	if (!ready || !ensure_directory(devdir, 0755)) {
-		fprintf(stderr, "The private nested display is unavailable or unsafe\n");
+	if (!ready) {
+		fprintf(stderr, "Private desktop services are unavailable or unsafe\n");
 		return false;
 	}
-	if (lstat(link, &st) == 0) {
-		if (!S_ISLNK(st.st_mode) || st.st_uid != 0 || unlink(link) == -1)
+	const char *links[] = { ".fba-session", ".fba-x11" };
+	for (size_t i = 0; i < (m->wayland ? 1U : 2U); i++) {
+		if (snprintf(link, sizeof(link), "%s/%s", root, links[i]) >= (int)sizeof(link))
 			return false;
-	} else if (errno != ENOENT) {
-		return false;
+		if (lstat(link, &st) == 0) {
+			if (!S_ISLNK(st.st_mode) || st.st_uid != 0 || unlink(link) == -1)
+				return false;
+		} else if (errno != ENOENT) return false;
+		snprintf(target, sizeof(target), "/.fba-state/%s-%s", prefix, token);
+		if (symlink(target, link) == -1) return false;
 	}
-	snprintf(target, sizeof(target), "/.fba-state/x11-%s", token);
-	if (symlink(target, link) == -1)
-		return false;
-
 	return true;
 }
 
@@ -1461,12 +1532,21 @@ run_app(const char *id, const char *username, const char *gui_token)
 		return EX_UNAVAILABLE;
 	if (!prepare_state(id, pw, root, state_source, state_target))
 		return EX_CANTCREAT;
-	if (m.gui && !prepare_gui(root, state_source, gui_token, pw->pw_uid))
-		return EX_UNAVAILABLE;
+	if (m.gui) {
+		printf("FBA_SESSION {\"id\":\"%s\",\"uid\":%u,\"wayland\":%s,\"gpu\":%s,\"file_open\":%s,\"notifications\":%s,\"accessibility\":%s}\n",
+			m.id, (unsigned)pw->pw_uid, m.wayland ? "true" : "false", m.gpu ? "true" : "false",
+			m.file_open ? "true" : "false", m.notifications ? "true" : "false", m.accessibility ? "true" : "false");
+		if (fflush(stdout) != 0 || (desktop_lifetime = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3)) == -1 ||
+			dup2(STDERR_FILENO, STDOUT_FILENO) == -1 ||
+			!prepare_gui(root, state_source, gui_token, pw->pw_uid, &m))
+			return EX_UNAVAILABLE;
+	}
 	if (snprintf(device_target, sizeof(device_target), "%s/dev", root) >= (int)sizeof(device_target) ||
 		!ensure_directory(device_target, 0755))
 		return EX_CANTCREAT;
-	int gpu_count = prepare_devices(device_target, m.gpu, username, pw->pw_uid, pw->pw_gid, device_ruleset);
+	char audio_device[64] = "", camera_device[64] = "";
+	int gpu_count = prepare_devices(device_target, &m, username, pw->pw_uid, pw->pw_gid,
+		device_ruleset, audio_device, camera_device);
 	if (gpu_count < 0) {
 		fprintf(stderr, "Could not prepare private app devices\n");
 		goto cleanup;
@@ -1503,21 +1583,45 @@ run_app(const char *id, const char *username, const char *gui_token)
 	char user_env[160], logname_env[160];
 	snprintf(user_env, sizeof(user_env), "USER=%s", pw->pw_name);
 	snprintf(logname_env, sizeof(logname_env), "LOGNAME=%s", pw->pw_name);
-	char *envp[] = { "PATH=/usr/local/bin:/usr/bin:/bin",
-	    "LD_LIBRARY_PATH=/usr/local/lib:/usr/lib:/lib", "HOME=/.fba-state", "TMPDIR=/.fba-state", "LANG=C",
-	    "XDG_CONFIG_HOME=/.fba-state/config", "XDG_DATA_HOME=/.fba-state/data",
-	    "XDG_CACHE_HOME=/.fba-state/cache", "XDG_STATE_HOME=/.fba-state/state",
-	    "TERMINFO=/usr/share/terminfo", term_env, user_env, logname_env,
-	    m.network ? "FBA_NETWORK=internet" : "FBA_NETWORK=none",
-	    !m.gpu ? "FBA_GPU=none" : gpu_count ? "FBA_GPU=render-nodes" : "FBA_GPU=unavailable",
-	    gpu_count ? "LIBGL_ALWAYS_SOFTWARE=0" : "LIBGL_ALWAYS_SOFTWARE=1",
-	    m.gui ? "DISPLAY=:0" : NULL,
-	    "XAUTHORITY=/.fba-x11/authority", "XLOCALEDIR=/usr/local/lib/X11/locale",
-	    "LIBGL_DRI3_DISABLE=1", NULL };
+	char audio_env[96], camera_env[96];
+	snprintf(audio_env, sizeof(audio_env), "FBA_AUDIO_DEVICE=%s", audio_device);
+	snprintf(camera_env, sizeof(camera_env), "FBA_CAMERA_DEVICE=%s", camera_device);
+	char *envp[48] = { "PATH=/usr/local/bin:/usr/bin:/bin",
+		"LD_LIBRARY_PATH=/usr/local/lib:/usr/lib:/lib", "HOME=/.fba-state", "TMPDIR=/.fba-state", "LANG=C.UTF-8",
+		"XDG_CONFIG_HOME=/.fba-state/config", "XDG_DATA_HOME=/.fba-state/data",
+		"XDG_CACHE_HOME=/.fba-state/cache", "XDG_STATE_HOME=/.fba-state/state",
+		"TERMINFO=/usr/share/terminfo", term_env, user_env, logname_env,
+		m.network ? "FBA_NETWORK=internet" : "FBA_NETWORK=none",
+		!m.gpu ? "FBA_GPU=none" : gpu_count ? "FBA_GPU=render-nodes" : "FBA_GPU=unavailable",
+		gpu_count ? "LIBGL_ALWAYS_SOFTWARE=0" : "LIBGL_ALWAYS_SOFTWARE=1",
+		"DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent", audio_env, camera_env,
+		!m.audio_playback && !m.audio_record ? "FBA_AUDIO=none" : !audio_device[0] ? "FBA_AUDIO=unavailable" :
+		m.audio_playback && m.audio_record ? "FBA_AUDIO=duplex" : m.audio_playback ? "FBA_AUDIO=playback" : "FBA_AUDIO=record",
+		!m.camera ? "FBA_CAMERA=none" : camera_device[0] ? "FBA_CAMERA=permitted" : "FBA_CAMERA=unavailable", NULL };
+	size_t n = 0;
+	while (envp[n]) n++;
+	if (m.gui) {
+		envp[n++] = "XDG_RUNTIME_DIR=/.fba-session";
+		envp[n++] = "XLOCALEDIR=/usr/local/lib/X11/locale";
+		envp[n++] = m.wayland ? "WAYLAND_DISPLAY=wayland-1" : "DISPLAY=:0";
+		envp[n++] = m.wayland ? "WINIT_UNIX_BACKEND=wayland" : "WINIT_UNIX_BACKEND=x11";
+		if (!m.wayland) {
+			envp[n++] = "XAUTHORITY=/.fba-x11/authority";
+			envp[n++] = "LIBGL_DRI3_DISABLE=1";
+		}
+		envp[n++] = m.file_open ? "FBA_PORTAL_SOCKET=/.fba-session/portal" : "FBA_PORTAL_SOCKET=";
+		envp[n++] = (m.notifications || m.accessibility) ? "DBUS_SESSION_BUS_ADDRESS=unix:path=/.fba-session/bus" : "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent";
+		envp[n++] = m.accessibility ? "AT_SPI_BUS_ADDRESS=unix:path=/.fba-session/a11y" : "AT_SPI_BUS_ADDRESS=unix:path=/nonexistent";
+	}
+	envp[n] = NULL;
 	exit_code = run_jailed(jid, &m, username, pw->pw_uid, pw->pw_gid, envp);
 	if (interrupted)
 		exit_code = 128 + interrupted;
 cleanup:
+	if (desktop_lifetime >= 0) {
+		close(desktop_lifetime);
+		desktop_lifetime = -1;
+	}
 	if (jid != -1) {
 		int saved_signal = interrupted;
 		signal(SIGINT, SIG_IGN);
@@ -1584,6 +1688,19 @@ main(int argc, char **argv)
 	sigaction(SIGHUP, &sa, NULL);
 	const char *name = strrchr(argv[0], '/');
 	name = name != NULL ? name + 1 : argv[0];
+	if (strcmp(name, "fba-session-child") == 0) {
+		if (argc < 2 || argv[1][0] != '/' || getuid() == 0 || getuid() != geteuid() || getgid() != getegid()) {
+			fprintf(stderr, "Desktop child supervision requires an ordinary user and an absolute executable\n");
+			return EX_NOPERM;
+		}
+		pid_t parent = getppid();
+		int sig = SIGTERM;
+		if (parent == 1 || procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &sig) == -1 || getppid() != parent)
+			return EX_OSERR;
+		execv(argv[1], &argv[1]);
+		perror("desktop service");
+		return EX_UNAVAILABLE;
+	}
 	if (strcmp(name, "fba-run-helper") == 0) {
 		const char *user = getenv("DOAS_USER");
 		bool gui = argc == 4 && strcmp(argv[1], "--gui") == 0 && valid_gui_token(argv[2]);

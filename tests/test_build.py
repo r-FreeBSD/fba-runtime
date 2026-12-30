@@ -27,14 +27,51 @@ class GuiBoundaryTests(unittest.TestCase):
             gui.launch("../../other-command")
 
     def test_gui_requires_an_existing_desktop(self):
-        with patch.object(gui.os, "geteuid", return_value=1001), patch.dict(gui.os.environ, {}, clear=True), self.assertRaisesRegex(ValueError, "X11 desktop"):
+        with patch.object(gui.os, "geteuid", return_value=1001), patch.dict(gui.os.environ, {}, clear=True), self.assertRaisesRegex(ValueError, "desktop"):
             gui.launch("org.r-freebsd.Test")
+
+
+class DesktopPolicyTests(unittest.TestCase):
+    def test_policy_comes_from_the_authorized_helper_and_is_strictly_typed(self):
+        import io, json
+        policy = {"id": "org.r-freebsd.Test", "uid": gui.os.getuid(),
+                  **{key: False for key in ("wayland", "gpu", "file_open", "notifications", "accessibility")}}
+        helper = type("Helper", (), {"stdout": io.BytesIO(b"FBA_SESSION " + json.dumps(policy).encode() + b"\n")})()
+        selector = type("Selector", (), {"register": lambda *_: None, "select": lambda *_, **kw: [True],
+                                        "__enter__": lambda self: self, "__exit__": lambda *_: None})()
+        with patch.object(gui.selectors, "DefaultSelector", return_value=selector):
+            self.assertFalse(gui.session_config(helper, policy["id"])["wayland"])
+            policy["gpu"] = 1
+            helper.stdout = io.BytesIO(b"FBA_SESSION " + json.dumps(policy).encode() + b"\n")
+            with self.assertRaises(ValueError):
+                gui.session_config(helper, policy["id"])
+            policy["gpu"] = True
+            helper.stdout = io.BytesIO(b"FBA_SESSION " + json.dumps(policy).encode() + b"\n")
+            with self.assertRaises(ValueError):
+                gui.session_config(helper, "org.r-freebsd.Other")
+
+    def test_bus_addresses_are_local_and_single(self):
+        self.assertEqual(gui.local_bus("unix:path=/tmp/user-bus"), "unix:path=/tmp/user-bus")
+        for address in (None, "tcp:host=localhost,port=1234", "unix:abstract=test", "unix:path=/bus;tcp:host=x", "unix:path=/bus\n"):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                gui.local_bus(address)
+
+    def test_notifications_and_accessibility_never_grant_a_broad_bus(self):
+        normal = gui.bus_rules()
+        self.assertTrue(normal)
+        self.assertFalse(any(rule.startswith(("--talk", "--own", "--sloppy")) for rule in normal))
+        self.assertTrue(all("org.freedesktop.Notifications" in rule for rule in normal))
+        self.assertEqual(gui.bus_rules(notifications=False), [])
+        accessibility = gui.bus_rules(accessibility=True)
+        self.assertFalse(any(rule.startswith(("--talk", "--own")) for rule in accessibility))
+        self.assertTrue(any("Socket.Embed@" in rule for rule in accessibility))
+        self.assertFalse(any("GetChildren" in rule or "RegisterKeystrokeListener" in rule for rule in accessibility))
 
 
 class BuildTests(unittest.TestCase):
     def test_image_paths_cannot_escape_or_replace_runtime_metadata(self):
         for path in ("../escape", "/absolute", "a/../../escape", "a\\b", "manifest.json",
-                     "dev/dri", "dev/dri/renderD128", ".fba-state/file", ".fba-x11", "a\x00b", "."):
+                     "dev/dri", "dev/dri/renderD128", "dev/dsp0", "dev/video0", ".fba-state/file", ".fba-x11", "a\x00b", "."):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 sdk.image_path(Path("/image"), path)
 

@@ -89,6 +89,86 @@ class RuntimeTests(unittest.TestCase):
             entry.mode, entry.size = 0o644, 1
             self.assertIn("reserved", self.cli("info", self.bundle(entries=[(entry, b"x")]), success=False).stderr)
 
+    def test_desktop_permissions_fail_closed(self):
+        self.manifest["permissions"]["devices"] = ["wayland"]
+        for value in ({"file-open": "yes"}, {"session-bus": True}, {"notifications\x00hidden": True}, ["file-open"]):
+            self.manifest["permissions"]["desktop"] = value
+            self.cli("info", self.bundle(), success=False)
+        self.manifest["permissions"]["desktop"] = {"file-open": True, "notifications": True, "accessibility": True}
+        self.assertIn("isolated Wayland", self.cli("info", self.bundle()).stdout)
+        self.manifest["permissions"]["devices"] = ["wayland", "nested-x11"]
+        self.cli("info", self.bundle(), success=False)
+        self.manifest["permissions"]["devices"] = []
+        self.cli("info", self.bundle(), success=False)
+
+    @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_AUTH_HELPER") == "1", "requires installed native supervisor")
+    def test_desktop_supervisor_is_never_privileged(self):
+        supervisor = "/usr/local/libexec/fba-session-child"
+        root = subprocess.run([supervisor, "/usr/bin/id", "-u"], capture_output=True, text=True, timeout=5)
+        self.assertNotEqual(root.returncode, 0)
+        account = pwd.getpwnam("nobody")
+        command = supervisor + " /usr/bin/id -u"
+        child = subprocess.run(["su", "-m", "nobody", "-c", command], capture_output=True, text=True, timeout=5)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertEqual(child.stdout.strip(), str(account.pw_uid))
+        relative = subprocess.run(["su", "-m", "nobody", "-c", supervisor + " id"], capture_output=True, text=True, timeout=5)
+        self.assertNotEqual(relative.returncode, 0)
+
+    @unittest.skipUnless(PRIVILEGED, "requires disposable FreeBSD VM")
+    def test_same_uid_host_process_is_not_visible_or_debuggable(self):
+        account = pwd.getpwnam("nobody")
+        pid = os.fork()
+        if pid == 0:
+            os.initgroups(account.pw_name, account.pw_gid)
+            os.setgid(account.pw_gid)
+            os.setuid(account.pw_uid)
+            os.execl("/bin/sleep", "sleep", "120")
+            os._exit(127)
+        def stop_host_probe():
+            for sig in (signal.SIGCONT, signal.SIGTERM):
+                try: os.kill(pid, sig)
+                except ProcessLookupError: pass
+            os.waitpid(pid, 0)
+        self.addCleanup(stop_host_probe)
+        for _ in range(100):
+            owner = subprocess.check_output(["ps", "-p", str(pid), "-o", "uid="], text=True).strip()
+            if owner == str(account.pw_uid): break
+            import time
+            time.sleep(0.01)
+        self.assertEqual(owner, str(account.pw_uid))
+        appdir = Path("/var/db/fba/apps") / self.id
+        self.assertFalse(appdir.exists())
+        self.addCleanup(self.clean_app, appdir)
+        state = Path("/var/db/fba/data") / str(account.pw_uid) / self.id
+        self.assertFalse(state.exists())
+        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        probe = self.work / "host-process-probe"
+        subprocess.run(["cc", "-static", "-DFBA_HOST_PID=" + str(pid), "-Wall", "-Wextra", "-Werror",
+                        "-o", str(probe), str(ROOT / "tests/probe.c")], check=True)
+        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        self.assertIn("jailed=1", self.cli("run", "--user", "nobody", self.id).stdout)
+        self.cli("uninstall", self.id)
+
+    @unittest.skipUnless(PRIVILEGED and Path("/dev/dsp0").exists(), "requires disposable VM with an OSS audio device")
+    def test_audio_direction_and_device_ownership(self):
+        appdir = Path("/var/db/fba/apps") / self.id
+        self.assertFalse(appdir.exists())
+        self.addCleanup(self.clean_app, appdir)
+        state = Path("/var/db/fba/data") / str(pwd.getpwnam("nobody").pw_uid) / self.id
+        self.assertFalse(state.exists())
+        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        before = subprocess.check_output(["stat", "-f", "%u %g %Lp", "/dev/dsp0"])
+        probe = self.work / "media-probe"
+        subprocess.run(["cc", "-static", "-Wall", "-Wextra", "-Werror", "-o", str(probe), str(ROOT / "tests/media-probe.c")], check=True)
+        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        self.assertIn("audio=denied", self.cli("run", "--user", "nobody", self.id).stdout)
+        self.manifest["version"] = "2"
+        self.manifest["permissions"]["devices"] = ["audio-playback", "camera"]
+        self.cli("update", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        self.assertIn("playback=ok microphone=denied chmod=denied mixer=hidden", self.cli("run", "--user", "nobody", self.id).stdout)
+        self.assertEqual(before, subprocess.check_output(["stat", "-f", "%u %g %Lp", "/dev/dsp0"]))
+        self.cli("uninstall", self.id)
+
     def test_relative_bundle_and_info(self):
         bundle = self.bundle()
         self.assertIn(self.id, self.cli("info", bundle.name, cwd=self.work).stdout)

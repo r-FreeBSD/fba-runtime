@@ -2,7 +2,7 @@
 
 This example turns Rust source into an `.fba` and launches a native egui window
 inside a FreeBSD jail. The app has a sidebar, a **Say hello** button, a persistent
-greeting counter, an explicit **Check internet** button, graphics status, and a
+greeting counter, an explicit **Check internet** button, read-only document sharing, audio output, graphics status, and a
 **Close app** button. The runtime and build tools are in
 this repository; no Linux container or Linux Flatpak file is involved.
 
@@ -16,12 +16,14 @@ As administrator, from the repository root:
 
 ```sh
 pkg install libucl doas python3 xephyr socat xauth rust \
-  mesa-dri mesa-libs libXcursor libXi libXrandr libxkbcommon
+  sway xdg-dbus-proxy py312-pygobject gtk3 \
+  mesa-dri mesa-libs wayland libxkbcommon
 make
 make install
 ```
 
-An X11 desktop session is required for the visible demo. Merge the
+An active X11 or Wayland desktop session is required. The qualified host
+fixture is Xvfb with a nested Sway compositor; the jailed app uses native Wayland. Merge the
 account-specific rule from `packaging/freebsd/doas.conf.sample` into your existing
 doas policy, replacing `alice` with your desktop account. The sample requires
 authentication. It permits the fixed launch helper, not arbitrary root commands.
@@ -104,21 +106,26 @@ Back in your ordinary desktop account:
 fba run org.r-freebsd.HelloUI
 ```
 
-After native authorization, the frontend creates a dedicated, authenticated
-Xephyr display and a private Unix socket proxy. The root helper sees neither
-your desktop cookie nor your desktop display socket. It creates the app jail,
-mounts private app state, drops to the authenticated user, and executes the
-bundled program. The app receives only its dedicated display and basic
-null/zero/random devices. Internet access uses a dedicated VNET and child PF
-anchor. Optional GPU access exposes only render nodes the caller could already
-open; no display-control device is passed through.
+After native authorization, the ordinary-user frontend creates an isolated Sway
+compositor with Xwayland disabled. Only its private Wayland socket enters the
+jail; its control socket and host display stay outside. The helper mounts app
+state, configures the VNET/private devfs, drops privileges and executes the app.
+Notification and accessibility buses are separately filtered. No unrestricted
+host bus or host filesystem is exposed. See [desktop permissions](../../docs/DESKTOP.md).
 
 The app window displays the actual UID. Click **Say hello** and observe the saved
 count increase. Use **Tab** to move keyboard focus and **Space** to activate a
 focused button. Click **Check internet** to request `https://example.com/` with
 TLS certificate verification; no request is sent at startup. Check the text
 permission, device availability, and actual renderer. `llvmpipe` means software
-rendering even when GPU permission is requested. Open **How it works** for the source-to-window explanation.
+rendering even when GPU permission is requested. Click **Open a document**: the host chooser names the requesting app and asks you
+to share one regular file read-only. Only that selected file descriptor enters
+the jail, with a bounded preview. Cancel to share nothing. **Test audio output**
+submits a short silent playback buffer; microphone access remains denied. The
+camera line reports availability; this sample does not capture video. The
+**Text scale** slider supports 100–200%, with scrolling at larger scales.
+Controls expose names, roles, focus and live status through AccessKit/AT-SPI.
+Open **How it works** for the source-to-window explanation.
 
 Click **Close app**, then run the same launch command again. The greeting count
 remains. The saved file lives at `/.fba-state/greeting-count` inside the jail,
@@ -146,14 +153,14 @@ runtime documentation is under `/usr/local/share/doc/fba-runtime/`.
 ## What the demonstration establishes
 
 The source, `.fba`, installed image, live process UID/jail, interactive window,
-and persisted counter can all be inspected. The recorded demonstration uses a
-FreeBSD software X server and nested Xephyr, not a physical GPU or a complete
-native desktop acceptance run. See [`docs/HELLO-UI-VALIDATION.md`](../../docs/HELLO-UI-VALIDATION.md)
-for the initial demo, and [current internet/GPU validation](../../docs/ACCESS-VALIDATION.md)
-for the 0.2.0 permission checks and native screenshots.
+and persisted counter can all be inspected. [Desktop validation](../../docs/DESKTOP-VALIDATION.md)
+records native Wayland, read-only consent/cancellation, filtered D-Bus, emulated
+OSS playback/microphone denial and Orca checks. Earlier
+[initial UI](../../docs/HELLO-UI-VALIDATION.md) and
+[internet/GPU](../../docs/ACCESS-VALIDATION.md) evidence describes older versions.
 
-X11 transport still has a larger attack surface than a mature portal system.
-This example does not establish secure desktop portals, filtered D-Bus,
-Wayland, physical GPU acceleration, audio/camera access, screen-reader compatibility, or production
-sandbox security. Linux, GhostBSD, NetBSD, and OpenBSD are not established by
-this FreeBSD demonstration.
+This read-only chooser is an FBA-specific broker, not the full XDG portal suite.
+Physical GPU acceleration/camera capture, a native host Wayland session, broader
+assistive technology coverage and production sandbox security remain unqualified.
+See the [security model and release gates](../../docs/SECURITY.md).
+Linux, GhostBSD, NetBSD and OpenBSD are not established by this FreeBSD demo.

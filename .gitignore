@@ -18,3 +18,6 @@
 # Test and analysis output
 __pycache__/
 *.plist
+
+# Native Rust desktop boundary probe
+/tests/desktop-probe/target/
