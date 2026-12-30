@@ -1,23 +1,26 @@
 # Native regression tests
 
-Run on FreeBSD with a C compiler, libucl development headers, and Python 3.14:
+Run on FreeBSD with a C compiler, libucl development headers, and Python 3.11 or newer:
 
 ```sh
 make clean all CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror"
-make test PYTHON=python3.14
+make test
 ```
 
 Default tests validate the public `info` CLI against synthetic bundles, malformed
 manifests, traversal, special entries, duplicate paths, symlink ancestors,
 nonregular inputs, and a deterministic archive-source replacement regression.
-Privileged cases are skipped unless explicitly enabled.
+Privileged cases are skipped unless explicitly enabled. The SDK tests also run
+on Linux with `python3 tests/test_build.py`; those checks do not establish
+FreeBSD runtime support. They cover archive layout/repeatability, path escapes,
+missing libraries, duplicate outputs, and GUI privilege/input boundaries.
 
 Only in a disposable FreeBSD VM with console/recovery access:
 
 ```sh
-pkg install libucl doas python314
+pkg install libucl doas python3 xephyr socat xauth
 make install
-FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 make test PYTHON=python3.14
+FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 make test
 ```
 
 The root tests use synthetic app IDs containing the test PID and refuse existing
@@ -40,3 +43,9 @@ or VM death. A failed or forcibly killed test may need administrator recovery;
 inspect `jls -n` and `mount -p`, remove the owned test jail, and unmount app state
 before deleting any image directories. Do not blindly walk a mounted image.
 See [validation evidence](../docs/VALIDATION.md) for observed results.
+
+The opt-in SDK integration case compiles a C source file as `nobody` through
+`fba build`, checks the resulting FBA and loader, and verifies that a failed
+compile preserves the previous artifact. The Rust UI has a persistence unit
+test (`cargo test --locked` in `examples/hello-ui`) and a separately recorded
+native GUI demonstration; see [Hello World evidence](../docs/HELLO-UI-VALIDATION.md).

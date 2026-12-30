@@ -1,5 +1,9 @@
 # Validation evidence
 
+This file records the initial CLI-core milestone, commit `193784c`. For the
+subsequent source-to-FBA SDK and native graphical demonstration, see
+[Hello World UI validation](HELLO-UI-VALIDATION.md).
+
 Observed on 2026-12-29 America/New_York (2026-12-30 UTC), in the disposable
 `freebsd-app-fba-test` libvirt VM. These results apply to this implementation
 branch, not a published release, other BSDs, or a desktop/hardware deployment.

@@ -25,7 +25,7 @@ jobs:
         with:
           release: "15.1"
           prepare: |
-            pkg install -y libucl doas python314
+            pkg install -y libucl doas python3 xephyr socat xauth
           run: |
             set -eu
             freebsd-version
@@ -33,5 +33,5 @@ jobs:
             make clean all CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror"
             make package
             pkg add dist/fba-runtime-*.pkg
-            FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 make test PYTHON=python3.14
+            FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 make test PYTHON=python3
             pkg delete -y fba-runtime

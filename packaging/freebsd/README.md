@@ -1,9 +1,12 @@
 # FreeBSD host installation
 
-The host runtime depends on `textproc/libucl`. `libarchive`, OpenSSL's
-`libcrypto`, and `libjail` come from FreeBSD base. Ordinary-user authorization
-uses the optional `security/doas` package and an administrator-reviewed rule.
-Python is a test dependency, not a runtime dependency.
+The host runtime depends on `textproc/libucl`. OpenSSL's `libcrypto` and
+`libjail` are available in FreeBSD base. `libarchive` may resolve to base or
+ports; `pkg create` records the selected provider. Ordinary-user authorization
+uses `security/doas` and an administrator-reviewed rule. The SDK and graphical
+frontend use `lang/python3`; nested graphical launch also requires Xephyr, socat,
+and xauth. Compilers are build-host tools; they are not required inside an app
+bundle or to launch a prebuilt FBA.
 
 ```sh
 make
@@ -11,10 +14,13 @@ make install DESTDIR=/tmp/fba-stage PREFIX=/usr/local
 ```
 
 Staging installs `/usr/local/bin/fba` and `/usr/local/libexec/fba-run-helper`
-with mode 0555 and no setuid bits, plus documentation, the MIT license, and an
-authorization example under `share/`. Install
-into root-controlled directories. Build with the final `PREFIX` so the frontend
-finds the corresponding native authorization helper.
+with mode 0555 and no setuid bits, the read-only `libexec/fba-build.py` and
+`libexec/fba-gui.py` tools, plus documentation, the MIT license, and an
+authorization example and the complete Hello World UI source/recipe/notices
+under `share/examples/fba-runtime/hello-ui`. Build outputs and Cargo target
+directories are excluded. Install
+into root-controlled directories. The qualified prefix and localbase are
+`/usr/local`; custom runtime tool locations remain unverified.
 
 `doas.conf.sample` is documentation, not an automatically installed or enabled
 policy. An administrator merges the account-specific rule into the existing
@@ -25,7 +31,8 @@ make desktop launch convenient.
 
 No trust keys, app images, user data, firewall rules, services or authorization
 policy are installed by `make install`. Preserve those independently when
-upgrading or removing the host executable. Use `make package` with libucl and doas installed to create an experimental
+upgrading or removing the host executable. Use `make package` with libucl, doas, python3, xephyr, socat, and xauth
+installed to create an experimental
 native package in `dist/`. The package records the installed dependency
 versions and explicit root/wheel file ownership, and can be built as an ordinary
 user. Creation, install/use/delete were checked in a disposable FreeBSD VM; a

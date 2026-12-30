@@ -1,0 +1,191 @@
+{
+  "app": {
+    "id": "org.r-freebsd.HelloUI",
+    "name": "Hello World",
+    "version": "0.1.1",
+    "summary": "A native Rust Hello World UI packaged for FreeBSD",
+    "command": "/app/hello-ui",
+    "license_file": "LICENSE",
+    "permissions": {
+      "network": false,
+      "filesystem": [],
+      "devices": [
+        "nested-x11"
+      ]
+    }
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--release",
+      "--locked"
+    ],
+    "binary": "target/release/fba-hello-ui",
+    "libraries": [
+      "/usr/local/lib/libxcb.so",
+      "/usr/local/lib/libX11.so.6",
+      "/usr/local/lib/libXcursor.so.1",
+      "/usr/local/lib/libXi.so.6",
+      "/usr/local/lib/libXrandr.so.2",
+      "/usr/local/lib/libxkbcommon-x11.so.0",
+      "/usr/local/lib/libGL.so.1",
+      "/usr/local/lib/libGLX_mesa.so.0",
+      "/usr/local/lib/dri/swrast_dri.so"
+    ],
+    "resources": [
+      {
+        "source": "LICENSE",
+        "target": "LICENSE"
+      },
+      {
+        "source": "third-party-licenses/accesskit-a55d3e1a/LICENSE-APACHE",
+        "target": "licenses/rust/accesskit-0.24.1/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/accesskit-a55d3e1a/LICENSE-MIT",
+        "target": "licenses/rust/accesskit-0.24.1/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/accesskit-f40dfc01/LICENSE-APACHE",
+        "target": "licenses/rust/accesskit_atspi_common-0.18.1/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/accesskit-f40dfc01/LICENSE-MIT",
+        "target": "licenses/rust/accesskit_atspi_common-0.18.1/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/accesskit-f40dfc01/LICENSE-APACHE",
+        "target": "licenses/rust/accesskit_consumer-0.36.0/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/accesskit-f40dfc01/LICENSE-MIT",
+        "target": "licenses/rust/accesskit_consumer-0.36.0/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/accesskit-f40dfc01/LICENSE-APACHE",
+        "target": "licenses/rust/accesskit_unix-0.21.1/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/accesskit-f40dfc01/LICENSE-MIT",
+        "target": "licenses/rust/accesskit_unix-0.21.1/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/accesskit-1bbcf100/LICENSE-APACHE",
+        "target": "licenses/rust/accesskit_winit-0.32.2/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-APACHE",
+        "target": "licenses/rust/ecolor-0.34.3/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-MIT",
+        "target": "licenses/rust/ecolor-0.34.3/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-APACHE",
+        "target": "licenses/rust/eframe-0.34.3/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-MIT",
+        "target": "licenses/rust/eframe-0.34.3/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-APACHE",
+        "target": "licenses/rust/egui-0.34.3/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-MIT",
+        "target": "licenses/rust/egui-0.34.3/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-APACHE",
+        "target": "licenses/rust/egui-wgpu-0.34.3/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-MIT",
+        "target": "licenses/rust/egui-wgpu-0.34.3/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-APACHE",
+        "target": "licenses/rust/egui-winit-0.34.3/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-MIT",
+        "target": "licenses/rust/egui-winit-0.34.3/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-APACHE",
+        "target": "licenses/rust/egui_glow-0.34.3/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-MIT",
+        "target": "licenses/rust/egui_glow-0.34.3/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-APACHE",
+        "target": "licenses/rust/emath-0.34.3/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-MIT",
+        "target": "licenses/rust/emath-0.34.3/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-APACHE",
+        "target": "licenses/rust/epaint-0.34.3/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/egui-65cb282a/LICENSE-MIT",
+        "target": "licenses/rust/epaint-0.34.3/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/gl-rs-ea503e8d/LICENSE",
+        "target": "licenses/rust/gl_generator-0.14.0/LICENSE"
+      },
+      {
+        "source": "third-party-licenses/gl-rs-f150967b/LICENSE",
+        "target": "licenses/rust/khronos_api-3.1.0/LICENSE"
+      },
+      {
+        "source": "third-party-licenses/profiling-82715511/LICENSE-APACHE",
+        "target": "licenses/rust/profiling-1.0.18/LICENSE-APACHE"
+      },
+      {
+        "source": "third-party-licenses/profiling-82715511/LICENSE-MIT",
+        "target": "licenses/rust/profiling-1.0.18/LICENSE-MIT"
+      },
+      {
+        "source": "third-party-licenses/ORIGINS.md",
+        "target": "licenses/SUPPLEMENTAL-SOURCES.md"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/locale.alias",
+        "target": "usr/local/lib/X11/locale/locale.alias"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/locale.dir",
+        "target": "usr/local/lib/X11/locale/locale.dir"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/compose.dir",
+        "target": "usr/local/lib/X11/locale/compose.dir"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/C/Compose",
+        "target": "usr/local/lib/X11/locale/C/Compose"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/C/XLC_LOCALE",
+        "target": "usr/local/lib/X11/locale/C/XLC_LOCALE"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/en_US.UTF-8/Compose",
+        "target": "usr/local/lib/X11/locale/en_US.UTF-8/Compose"
+      },
+      {
+        "source": "/usr/local/lib/X11/locale/en_US.UTF-8/XLC_LOCALE",
+        "target": "usr/local/lib/X11/locale/en_US.UTF-8/XLC_LOCALE"
+      }
+    ]
+  }
+}

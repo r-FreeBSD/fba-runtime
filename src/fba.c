@@ -19,6 +19,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/mount.h>
+#include <sys/procctl.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -51,6 +52,7 @@ typedef struct {
 	char license_file[PATH_MAX];
 	char package_manifest[PATH_MAX];
 	bool network;
+	bool gui;
 } Manifest;
 
 typedef struct {
@@ -78,6 +80,7 @@ usage(void)
 {
 	fprintf(stderr,
 	    "Usage:\n"
+	    "  fba build <fba.json> [--output <bundle.fba>]\n"
 	    "  fba info <bundle.fba>\n"
 	    "  fba install --key <publisher> --signature <bundle.sig> <bundle.fba>\n"
 	    "  fba update --key <publisher> --signature <bundle.sig> <bundle.fba>\n"
@@ -339,10 +342,12 @@ parse_manifest(const char *data, size_t len, Manifest *m)
 	}
 	while ((item = ucl_object_iterate(array, &it, true)) != NULL) {
 		if (!copy_string(item, device, sizeof(device), "permissions.devices") ||
-		    strcmp(device, "inherited-terminal") != 0) {
-			fprintf(stderr, "Only the inherited terminal device is supported\n");
+		    (strcmp(device, "inherited-terminal") != 0 && strcmp(device, "nested-x11") != 0)) {
+			fprintf(stderr, "Only inherited-terminal and nested-x11 are supported\n");
 			goto fail;
 		}
+		if (strcmp(device, "nested-x11") == 0)
+			m->gui = true;
 	}
 	ucl_object_unref((ucl_object_t *)top);
 	ucl_parser_free(parser);
@@ -430,8 +435,8 @@ validate_archive(int fd, Manifest *manifest, EntryList *list)
 			fprintf(stderr, "Unsafe archive path rejected\n");
 			goto done;
 		}
-		if (strcmp(path, ".fba-state") == 0 || strncmp(path, ".fba-state/", 11) == 0) {
-			fprintf(stderr, "Archive uses the reserved app state mountpoint\n");
+		if (strncmp(path, ".fba-", 5) == 0) {
+			fprintf(stderr, "Archive uses a reserved runtime path\n");
 			goto done;
 		}
 		if (type != AE_IFREG && type != AE_IFDIR && type != AE_IFLNK) {
@@ -639,6 +644,7 @@ print_info(const Manifest *m, const char *bundle)
 	    m->runtime_release, m->architecture, m->command, m->license_file);
 	printf("Network permission: %s\nHost filesystem grants: none\n",
 	    m->network ? "yes" : "no");
+	printf("Display permission: %s\n", m->gui ? "dedicated nested X11" : "none");
 	if (bundle != NULL && stat(bundle, &st) == 0)
 		printf("Bundle image: %s (%lld bytes)\n", bundle, (long long)st.st_size);
 	if (m->package_manifest[0] != '\0')
@@ -1340,8 +1346,79 @@ run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gi
 	return wait_child(pid);
 }
 
+static bool
+valid_gui_token(const char *token)
+{
+	if (token == NULL || strlen(token) != 32)
+		return false;
+	for (const char *p = token; *p; p++)
+		if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f')))
+			return false;
+	return true;
+}
+
+static bool
+prepare_gui(const char *root, const char *state, const char *token, uid_t uid)
+{
+	char session[PATH_MAX], socket_path[PATH_MAX], authority[PATH_MAX];
+	char link[PATH_MAX], target[80], devdir[PATH_MAX];
+	struct stat st;
+	if (!valid_gui_token(token) ||
+	    snprintf(session, sizeof(session), "%s/x11-%s", state, token) >= (int)sizeof(session) ||
+	    snprintf(socket_path, sizeof(socket_path), "%s/X0", session) >= (int)sizeof(socket_path) ||
+	    snprintf(authority, sizeof(authority), "%s/authority", session) >= (int)sizeof(authority) ||
+	    snprintf(link, sizeof(link), "%s/.fba-x11", root) >= (int)sizeof(link) ||
+	    snprintf(devdir, sizeof(devdir), "%s/dev", root) >= (int)sizeof(devdir))
+		return false;
+	bool ready = false;
+	for (int i = 0; i < 200 && !interrupted; i++) {
+		if (lstat(session, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == uid &&
+		    (st.st_mode & 077) == 0 && lstat(socket_path, &st) == 0 &&
+		    S_ISSOCK(st.st_mode) && st.st_uid == uid && (st.st_mode & 077) == 0 &&
+		    lstat(authority, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == uid &&
+		    (st.st_mode & 077) == 0 && st.st_size > 0 && st.st_size < 4096) {
+			ready = true;
+			break;
+		}
+		struct timespec pause = { .tv_nsec = 100000000 };
+		nanosleep(&pause, NULL);
+	}
+	if (!ready || !ensure_directory(devdir, 0755)) {
+		fprintf(stderr, "The private nested display is unavailable or unsafe\n");
+		return false;
+	}
+	if (lstat(link, &st) == 0) {
+		if (!S_ISLNK(st.st_mode) || st.st_uid != 0 || unlink(link) == -1)
+			return false;
+	} else if (errno != ENOENT) {
+		return false;
+	}
+	snprintf(target, sizeof(target), "/.fba-state/x11-%s", token);
+	if (symlink(target, link) == -1)
+		return false;
+	static const char *const devices[] = { "null", "zero", "random", "urandom" };
+	for (size_t i = 0; i < sizeof(devices) / sizeof(devices[0]); i++) {
+		char source[64], destination[PATH_MAX];
+		struct stat original;
+		snprintf(source, sizeof(source), "/dev/%s", devices[i]);
+		if (stat(source, &original) == -1 || !S_ISCHR(original.st_mode) ||
+		    snprintf(destination, sizeof(destination), "%s/%s", devdir, devices[i]) >=
+		    (int)sizeof(destination))
+			return false;
+		if (lstat(destination, &st) == -1) {
+			if (errno != ENOENT || mknod(destination, S_IFCHR | 0666, original.st_rdev) == -1)
+				return false;
+		} else if (!S_ISCHR(st.st_mode) || st.st_rdev != original.st_rdev || st.st_uid != 0) {
+			return false;
+		}
+		if (chmod(destination, 0666) == -1)
+			return false;
+	}
+	return true;
+}
+
 static int
-run_app(const char *id, const char *username)
+run_app(const char *id, const char *username, const char *gui_token)
 {
 	char appdir[PATH_MAX], root[PATH_MAX];
 	char jailname[128];
@@ -1374,12 +1451,18 @@ run_app(const char *id, const char *username)
 	for (char *p = jailname; *p; p++)
 		if (*p == '.' || *p == '-')
 			*p = '_';
+	if (m.gui != (gui_token != NULL)) {
+		fprintf(stderr, "GUI apps require ordinary-user fba run and a dedicated nested display\n");
+		return EX_USAGE;
+	}
 	if (m.network) {
 		fprintf(stderr, "Network permission requires a scoped network backend; launch refused\n");
 		return EX_UNAVAILABLE;
 	}
 	if (!prepare_state(id, pw, root, state_source, state_target))
 		return EX_CANTCREAT;
+	if (m.gui && !prepare_gui(root, state_source, gui_token, pw->pw_uid))
+		return EX_UNAVAILABLE;
 	char *mount_argv[] = { "/sbin/mount", "-t", "nullfs", "-o", "rw,nosuid",
 	    state_source, state_target, NULL };
 	mounted = true;
@@ -1401,10 +1484,15 @@ run_app(const char *id, const char *username)
 	char user_env[160], logname_env[160];
 	snprintf(user_env, sizeof(user_env), "USER=%s", pw->pw_name);
 	snprintf(logname_env, sizeof(logname_env), "LOGNAME=%s", pw->pw_name);
-	char *envp[] = { "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/.fba-state", "TMPDIR=/.fba-state", "LANG=C",
+	char *envp[] = { "PATH=/usr/local/bin:/usr/bin:/bin",
+	    "LD_LIBRARY_PATH=/usr/local/lib:/usr/lib:/lib", "HOME=/.fba-state", "TMPDIR=/.fba-state", "LANG=C",
 	    "XDG_CONFIG_HOME=/.fba-state/config", "XDG_DATA_HOME=/.fba-state/data",
 	    "XDG_CACHE_HOME=/.fba-state/cache", "XDG_STATE_HOME=/.fba-state/state",
-	    "TERMINFO=/usr/share/terminfo", term_env, user_env, logname_env, NULL };
+	    "TERMINFO=/usr/share/terminfo", term_env, user_env, logname_env,
+	    m.gui ? "DISPLAY=:0" : NULL,
+	    "XAUTHORITY=/.fba-x11/authority", "XLOCALEDIR=/usr/local/lib/X11/locale",
+	    "LIBGL_ALWAYS_SOFTWARE=1",
+	    "LIBGL_DRI3_DISABLE=1", NULL };
 	exit_code = run_jailed(jid, &m, username, pw->pw_uid, pw->pw_gid, envp);
 	if (interrupted)
 		exit_code = 128 + interrupted;
@@ -1456,15 +1544,42 @@ main(int argc, char **argv)
 	name = name != NULL ? name + 1 : argv[0];
 	if (strcmp(name, "fba-run-helper") == 0) {
 		const char *user = getenv("DOAS_USER");
-		if (argc != 2 || getuid() != 0 || geteuid() != 0 || user == NULL || *user == '\0') {
-			fprintf(stderr, "Run helper requires native doas authorization and one app ID\n");
+		bool gui = argc == 4 && strcmp(argv[1], "--gui") == 0 && valid_gui_token(argv[2]);
+		if ((argc != 2 && !gui) || getuid() != 0 || geteuid() != 0 || user == NULL || *user == '\0') {
+			fprintf(stderr, "Run helper requires native doas authorization and an installed app ID\n");
 			return EX_NOPERM;
 		}
-		return run_app(argv[1], user);
+		pid_t parent = getppid();
+		int sig = SIGTERM;
+		if (parent == 1 || procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &sig) == -1 || getppid() != parent)
+			return EX_OSERR;
+		return run_app(gui ? argv[3] : argv[1], user, gui ? argv[2] : NULL);
+	}
+	if ((argc == 3 || (argc == 5 && strcmp(argv[3], "--output") == 0)) && strcmp(argv[1], "build") == 0) {
+		if (geteuid() == 0) {
+			fprintf(stderr, "Build app source as an ordinary user\n");
+			return EX_NOPERM;
+		}
+		if (argc == 5)
+			execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-build.py", argv[2], "--output", argv[4], NULL);
+		else
+			execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-build.py", argv[2], NULL);
+		perror("FBA build tools are unavailable");
+		return EX_UNAVAILABLE;
 	}
 	if (argc == 3 && strcmp(argv[1], "run") == 0 && geteuid() != 0) {
 		if (!valid_id(argv[2]))
 			return EX_USAGE;
+		char appdir[PATH_MAX], root[PATH_MAX];
+		Manifest m;
+		if (snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, argv[2]) >= (int)sizeof(appdir) ||
+		    !installed_root(appdir, root, &m) || strcmp(m.id, argv[2]) != 0)
+			return EX_NOINPUT;
+		if (m.gui) {
+			execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-gui.py", argv[2], NULL);
+			perror("FBA graphical launcher is unavailable");
+			return EX_UNAVAILABLE;
+		}
 		execl(FBA_PREFIX "/bin/doas", "doas", FBA_PREFIX "/libexec/fba-run-helper", argv[2], NULL);
 		perror("native FBA authorization is unavailable");
 		return EX_UNAVAILABLE;
@@ -1512,7 +1627,7 @@ main(int argc, char **argv)
 	if (argc == 2 && strcmp(argv[1], "list") == 0)
 		return list_apps();
 	if (argc == 5 && strcmp(argv[1], "run") == 0 && strcmp(argv[2], "--user") == 0)
-		return run_app(argv[4], argv[3]);
+		return run_app(argv[4], argv[3], NULL);
 	if (argc == 3 && strcmp(argv[1], "uninstall") == 0)
 		return uninstall_app(argv[2]);
 	usage();
