@@ -10,6 +10,19 @@ is an **experimental CLI runtime**, not a finished desktop distribution system.
 Linux Flatpak files are not compatible with FBA. FreeBSD packages remain the
 source of the host runtime's dependencies and can supply an app image's files.
 
+## Start here
+
+The [plain-language getting started guide](docs/GETTING-STARTED.md) walks through
+setup, an offline first app, choosing a language, everyday commands and
+permissions, with screenshots. Start with a console sample if the host has not
+been prepared for graphical or internet-enabled apps.
+
+![Hello World FBA on FreeBSD, showing saved greetings, isolated Wayland and software graphics](docs/images/hello-world.png)
+
+Recorded Hello World UI demo: FreeBSD 15.1 amd64, runtime 0.4.1, ordinary UID
+1001, software graphics and separately approved HTTPS access. This shows the
+existing UI; current install/staging results are recorded separately.
+
 ## Build your first app
 
 The [Hello World UI walkthrough](examples/hello-ui/README.md) demonstrates the
@@ -78,6 +91,18 @@ The [language guide](examples/languages/README.md) explains output, persistent
 state, permission updates and native testing. The Rust/egui Hello World remains
 the graphical example. See [language validation](docs/LANGUAGE-VALIDATION.md)
 for demonstrated versions and limits.
+
+![Native Zig, Go, Java and Objective-C FBA console demonstration](docs/images/native-language-demo.png)
+
+Fresh FreeBSD 15.1 amd64 demonstration with runtime 0.4.3: each app runs as
+ordinary UID 1001 in its own jail, with internet off and its own launch counter.
+See the [screenshot sources](docs/images/README.md) for capture details.
+
+## Build your app with GitHub Actions
+
+For an existing app repository, the [GitHub Action guide](docs/GITHUB-ACTION.md)
+shows how to use your source and FBA recipe in a workflow and retrieve the built
+bundle. Use the per-language examples as starting points for your recipe.
 
 ## Build and install the host runtime
 

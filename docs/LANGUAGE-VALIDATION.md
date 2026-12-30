@@ -1,5 +1,8 @@
 # Native language sample qualification — FBA 0.4.2
 
+> The previously open install/staging findings were fixed in 0.4.3. See
+> [INSTALL-VALIDATION.md](INSTALL-VALIDATION.md) for the follow-up qualification.
+
 The repository includes Zig, Go, Java and Objective-C console sources, build
 scripts, FBA recipes, MIT application licenses and per-language walkthroughs.
 Start with [examples/languages/README.md](../examples/languages/README.md).

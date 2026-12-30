@@ -1,47 +1,104 @@
-# FreeBSD host installation
+# Install the FBA host tools on FreeBSD
 
-The host runtime depends on `textproc/libucl` and `sysutils/appjail`. OpenSSL's `libcrypto` and
-`libjail` are available in FreeBSD base. `libarchive` may resolve to base or
-ports; `pkg create` records the selected provider. Ordinary-user authorization
-uses `security/doas` and an administrator-reviewed rule. The SDK and graphical
-frontend use `lang/python3`; nested graphical launch also requires Xephyr, socat,
-and xauth. Wayland launch uses Sway; desktop mediation uses xdg-dbus-proxy,
-py312-pygobject and GTK3. Compilers are build-host tools; they are not required inside an app
-bundle or to launch a prebuilt FBA.
+For the first app build and everyday commands, start with
+[Get started with FBA](../../docs/GETTING-STARTED.md). This page covers the host
+installation and package layout.
+
+The demonstrated location is `/usr/local` on FreeBSD 15.1 amd64. Other prefixes,
+releases and architectures need separate qualification.
+
+## Build and install
+
+An administrator installs the host dependencies:
+
+```sh
+pkg install appjail libucl doas python3 xephyr socat xauth \
+  sway xdg-dbus-proxy py312-pygobject gtk3
+```
+
+From the repository root, build as an ordinary account:
 
 ```sh
 make
+```
+
+Then, as administrator:
+
+```sh
+make install
+```
+
+Install into directories controlled by root. The host package and install target
+provide the `fba` command, its fixed launch helpers, the SDK, desktop tools,
+documentation, and example sources. Compilers such as Go or Zig are needed only
+when building those examples; they are not required to launch a prebuilt FBA.
+
+## Stage files without installing them on the host
+
+Use `DESTDIR` to place the install tree in a separate writable directory. Run
+this as an ordinary account after building:
+
+```sh
 make install DESTDIR=/tmp/fba-stage PREFIX=/usr/local
 ```
 
-Staging installs `/usr/local/bin/fba` and `/usr/local/libexec/fba-run-helper`
-and the ordinary-user `libexec/fba-session-child` supervisor with mode 0555 and no setuid bits, the read-only `libexec/fba-build.py` and
-`libexec/fba-gui.py` and `libexec/fba-portal.py` tools, plus documentation, the MIT license, and an
-authorization example and the complete Hello World UI source/recipe/notices
-under `share/examples/fba-runtime/hello-ui`. Build outputs and Cargo target
-directories are excluded. Install
-into root-controlled directories. The qualified prefix and localbase are
-`/usr/local`; custom runtime tool locations remain unverified.
+The staged command is `/tmp/fba-stage/usr/local/bin/fba`. Helpers and their
+configuration are under `/tmp/fba-stage/usr/local/libexec`. Documentation and
+sample sources are under the staged `share` directory. Staging does not install
+app bundles, enroll trust keys or change host firewall or authentication policy.
 
-`doas.conf.sample` is documentation, not an automatically installed or enabled
-policy. An administrator merges the account-specific rule into the existing
-configuration. It requires authentication and permits only launch of an
-installed app as that authenticated account. Do not add `keepenv`, `nopass`, a
-shell command, a user override, or unrestricted administrative FBA access to
-make desktop launch convenient.
+Repeated staging into the same `DESTDIR` was checked as an ordinary user on
+FreeBSD 15.1. Reinstalling replaces FBA's links without writing through them into
+the host AppJail tree. The generated FBA configuration is replaced atomically,
+including when the old file is read-only. A configuration path that is a
+directory, or points to a directory, is refused without changing that directory.
 
-No trust keys, app images, user data, firewall rules, services or authorization
-policy are installed by `make install`. Preserve those independently when
-upgrading or removing the host executable. Use `make package` with libucl, doas, python3, xephyr, socat, xauth, sway, xdg-dbus-proxy, py312-pygobject and gtk3
-installed to create an experimental
-native package in `dist/`. The package records the installed dependency
-versions and explicit root/wheel file ownership, and can be built as an ordinary
-user. Creation, install/use/delete were checked in a disposable FreeBSD VM; a
-Ports submission, host-package upgrade matrix, policy preservation checks, and
-signed release delivery remain gates.
+The install regression checks are described in [tests/README.md](../../tests/README.md).
 
-The package installs an isolated AppJail prefix/config/template under
-`libexec/fba-appjail`; it does not replace host AppJail configuration. See
-[backend ownership and recovery](../../docs/BACKEND.md). AppJail owns its own
-license/notices through its native dependency package. FBA does not vendor its
-implementation.
+## Create a native package
+
+With the host dependencies installed, run as your ordinary build account:
+
+```sh
+make package
+```
+
+The package is written to `dist/`. Its file list records root/wheel ownership,
+even when an ordinary user builds it. Executables are mode 0555 with no setuid
+bits; configuration, scripts and example sources are read-only. Compiled sample
+outputs and build caches are excluded.
+
+The package includes the Rust UI example and the Zig, Go, Java and Objective-C
+console sources under `/usr/local/share/examples/fba-runtime`. Copy examples to
+a writable directory before building or changing their recipes.
+
+## Authorize launch for an account
+
+`doas.conf.sample` is an example, not an automatically enabled policy. An
+administrator should replace `alice` with the intended account and merge the
+rule into the existing doas configuration:
+
+```text
+permit alice as root cmd /usr/local/libexec/fba-run-helper
+```
+
+Keep authentication enabled and preserve the existing rules. The helper accepts
+an installed app ID and launches it as the authenticated caller. It does not
+accept an arbitrary shell command or a different user. The app and its GUI run
+without root privileges.
+
+## Preserve existing host settings
+
+Installing FBA does not install trust keys, apps or user data, and does not load
+firewall rules, enable services, enable PF or turn on forwarding. Keep those
+settings separate when upgrading or removing the host tools.
+
+FBA installs its own AppJail configuration beneath `libexec/fba-appjail`. It does
+not replace the host's AppJail configuration. See
+[backend ownership and recovery](../../docs/BACKEND.md) for administrator details.
+AppJail remains a native dependency with its own package and license notices.
+
+An internet-enabled app needs an administrator-reviewed setup that meets
+[NETWORK.md](../../docs/NETWORK.md). Host firewall denials remain authoritative.
+Leave the app offline if that setup would conflict with host policy; do not
+replace or disable the firewall to run a sample.
