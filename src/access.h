@@ -137,17 +137,18 @@ network_start(AppNetwork *net, const char *root)
 	for (const char *p = external; *p; p++)
 		if (!isalnum((unsigned char)*p) && *p != '_')
 			return false;
-	char *create[] = { "/sbin/ifconfig", "epair", "create", NULL };
-	if (!capture_command(create, output, sizeof(output)))
+	int control = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	if (control == -1) return false;
+	struct ifreq request = { 0 };
+	strlcpy(request.ifr_name, "epair", sizeof(request.ifr_name));
+	bool created = ioctl(control, SIOCIFCREATE2, &request) == 0;
+	close(control);
+	if (!created) return false;
+	request.ifr_name[sizeof(request.ifr_name) - 1] = '\0';
+	strlcpy(net->host, request.ifr_name, sizeof(net->host));
+	if (strncmp(net->host, "epair", 5) || strlen(net->host) < 7 || net->host[strlen(net->host) - 1] != 'a')
 		return false;
-	output[strcspn(output, "\n")] = '\0';
-	if (strncmp(output, "epair", 5) || strlen(output) >= sizeof(net->host) || strlen(output) < 7 ||
-	    output[strlen(output) - 1] != 'a')
-		return false;
-	for (size_t i = 5; i < strlen(output) - 1; i++)
-		if (!isdigit((unsigned char)output[i]))
-			return false;
-	strlcpy(net->host, output, sizeof(net->host));
+	strlcpy(output, net->host, sizeof(output));
 	strlcpy(net->guest, output, sizeof(net->guest));
 	net->guest[strlen(net->guest) - 1] = 'b';
 
@@ -302,87 +303,120 @@ unhide_device(const char *ruleset, const char *path)
 	return run_command(argv[0], argv, NULL) == 0;
 }
 
+static bool
+audio_name(const char *name)
+{
+	if (strncmp(name, "dsp", 3) || !name[3] || strlen(name) > 16) return false;
+	for (const char *p = name + 3; *p; p++)
+		if (!isdigit((unsigned char)*p)) return false;
+	return true;
+}
+
+static bool
+camera_name(const char *name)
+{
+	if (strncmp(name, "video", 5) || !name[5] || strlen(name) > 16) return false;
+	for (const char *p = name + 5; *p; p++)
+		if (!isdigit((unsigned char)*p)) return false;
+	return true;
+}
+
 static int
-prepare_devices(const char *directory, bool gpu, const char *username, uid_t uid, gid_t gid, char ruleset[16])
+caller_device(const char *source, const struct stat *st, const char *username, uid_t uid, gid_t gid, int access_mode)
+{
+	if (!S_ISCHR(st->st_mode) || st->st_uid != 0) return 0;
+	pid_t pid = fork();
+	if (pid == -1) return -1;
+	if (pid == 0) {
+		closefrom(3);
+		if (initgroups(username, gid) == -1 || setgid(gid) == -1 || setuid(uid) == -1)
+			_exit(1);
+		_exit(access(source, access_mode) == 0 ? 0 : 1);
+	}
+	return wait_child(pid) == 0 ? 1 : 0;
+}
+
+static bool
+expose_device(const char *ruleset, const char *relative, const struct stat *st, mode_t mask)
+{
+	char group[32], mode[16];
+	snprintf(group, sizeof(group), "%u", (unsigned)st->st_gid);
+	snprintf(mode, sizeof(mode), "%04o", (unsigned)(st->st_mode & mask & 0666));
+	/* Root ownership prevents an app from widening a direction-limited media grant. */
+	char *argv[] = { "/sbin/devfs", "rule", "-s", (char *)ruleset, "add", "path", (char *)relative,
+		"unhide", "user", "0", "group", group, "mode", mode, NULL };
+	return run_command(argv[0], argv, NULL) == 0;
+}
+
+static int
+prepare_devices(const char *directory, const Manifest *m, const char *username, uid_t uid, gid_t gid,
+	char ruleset[16], char audio_device[64], char camera_device[64])
 {
 	char output[65536];
 	char *sets[] = { "/sbin/devfs", "rule", "showsets", NULL };
-	if (!capture_command(sets, output, sizeof(output)))
-		return -1;
+	if (!capture_command(sets, output, sizeof(output))) return -1;
 	bool occupied[1024] = { false };
 	char *end, *cursor = output;
 	while (*cursor) {
 		unsigned long id = strtoul(cursor, &end, 10);
-		if (end == cursor)
-			return -1;
-		if (id >= 60000 && id < 61024)
-			occupied[id - 60000] = true;
+		if (end == cursor) return -1;
+		if (id >= 60000 && id < 61024) occupied[id - 60000] = true;
 		cursor = end;
-		while (isspace((unsigned char)*cursor))
-			cursor++;
+		while (isspace((unsigned char)*cursor)) cursor++;
 	}
 	unsigned id;
 	for (id = 0; id < 1024 && occupied[id]; id++) {}
-	if (id == 1024)
-		return -1;
+	if (id == 1024) return -1;
 	snprintf(ruleset, 16, "%u", 60000 + id);
 	char *hide[] = { "/sbin/devfs", "rule", "-s", ruleset, "add", "hide", NULL };
-	if (run_command(hide[0], hide, NULL) != 0)
-		return -1;
+	if (run_command(hide[0], hide, NULL) != 0) return -1;
 	static const char *const basic[] = { "null", "zero", "random", "urandom" };
 	for (size_t i = 0; i < sizeof(basic) / sizeof(basic[0]); i++)
-		if (!unhide_device(ruleset, basic[i]))
+		if (!unhide_device(ruleset, basic[i])) return -1;
+	int gpu_count = 0, exposed = 0;
+	const char *directories[] = { "/dev/dri", "/dev" };
+	for (size_t i = 0; i < 2; i++) {
+		if (i == 0 && !m->gpu) continue;
+		if (i == 1 && !m->audio_playback && !m->audio_record && !m->camera) continue;
+		DIR *dir = opendir(directories[i]);
+		if (dir == NULL) {
+			if (errno == ENOENT) continue;
 			return -1;
-	DIR *dir = gpu ? opendir("/dev/dri") : NULL;
-	if (gpu && dir == NULL && errno != ENOENT)
-		return -1;
-	bool ok = true;
-	int count = 0;
-	struct dirent *entry;
-	while (dir && (entry = readdir(dir))) {
-		char source[64], relative[32];
-		struct stat st;
-		if (!render_name(entry->d_name))
-			continue;
-		if (snprintf(source, sizeof(source), "/dev/dri/%s", entry->d_name) >= (int)sizeof(source) ||
-			lstat(source, &st) == -1 || !S_ISCHR(st.st_mode)) {
-			ok = false;
-			break;
 		}
-		pid_t pid = fork();
-		if (pid == 0) {
-			closefrom(3);
-			if (initgroups(username, gid) == -1 || setgid(gid) == -1 || setuid(uid) == -1)
-				_exit(1);
-			int fd = open(source, O_RDWR | O_NONBLOCK | O_NOFOLLOW);
-			if (fd == -1)
-				_exit(1);
-			struct stat actual;
-			_exit(fstat(fd, &actual) == 0 && actual.st_rdev == st.st_rdev ? 0 : 1);
+		bool ok = true;
+		struct dirent *entry;
+		while ((entry = readdir(dir))) {
+			const char *name = entry->d_name;
+			bool gpu = i == 0 && render_name(name);
+			bool audio = i == 1 && audio_name(name) && (m->audio_playback || m->audio_record);
+			bool camera = i == 1 && camera_name(name) && m->camera;
+			if (!gpu && !audio && !camera) continue;
+			int access_mode = R_OK | W_OK;
+			mode_t mask = 0666;
+			if (audio) {
+				access_mode = (m->audio_playback ? W_OK : 0) | (m->audio_record ? R_OK : 0);
+				mask = (m->audio_playback ? 0222 : 0) | (m->audio_record ? 0444 : 0);
+			}
+			char source[64], relative[32];
+			struct stat st;
+			if (snprintf(source, sizeof(source), "%s/%s", directories[i], name) >= (int)sizeof(source) ||
+				lstat(source, &st) == -1) { ok = false; break; }
+			int allowed = caller_device(source, &st, username, uid, gid, access_mode);
+			if (allowed < 0) { ok = false; break; }
+			if (!allowed) continue;
+			snprintf(relative, sizeof(relative), "%s%s", gpu ? "dri/" : "", name);
+			if (++exposed > 64 || (gpu && !unhide_device(ruleset, "dri")) ||
+				!expose_device(ruleset, relative, &st, mask)) { ok = false; break; }
+			if (gpu) gpu_count++;
+			if (audio && !audio_device[0]) strlcpy(audio_device, source, 64);
+			if (camera && !camera_device[0]) strlcpy(camera_device, source, 64);
 		}
-		if (pid == -1) {
-			ok = false;
-			break;
-		}
-		if (wait_child(pid) != 0)
-			continue;
-		snprintf(relative, sizeof(relative), "dri/%s", entry->d_name);
-		char owner[32], group[32];
-		snprintf(owner, sizeof(owner), "%u", (unsigned)uid);
-		snprintf(group, sizeof(group), "%u", (unsigned)gid);
-		char *expose[] = { "/sbin/devfs", "rule", "-s", ruleset, "add", "path", relative,
-			"unhide", "user", owner, "group", group, "mode", "0600", NULL };
-		if (++count > 32 || !unhide_device(ruleset, "dri") || run_command(expose[0], expose, NULL) != 0) {
-			ok = false;
-			break;
-		}
-	}
-	if (dir)
 		closedir(dir);
+		if (!ok) return -1;
+	}
 	char options[64];
 	snprintf(options, sizeof(options), "nosuid,noexec,ruleset=%s", ruleset);
 	char *mount[] = { "/sbin/mount", "-t", "devfs", "-o", options, "devfs", (char *)directory, NULL };
-	if (!ok || run_command(mount[0], mount, NULL) != 0)
-		return -1;
-	return count;
+	if (run_command(mount[0], mount, NULL) != 0) return -1;
+	return gpu_count;
 }

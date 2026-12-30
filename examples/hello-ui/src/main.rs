@@ -1,6 +1,14 @@
+mod portal;
+
 use eframe::egui::{self, Color32, RichText};
 use eframe::glow::HasContext;
-use std::{fs, io, path::PathBuf, process::Command, sync::mpsc};
+use std::{
+    fs, io,
+    io::{Read, Write},
+    path::PathBuf,
+    process::Command,
+    sync::mpsc,
+};
 
 unsafe extern "C" {
     fn getuid() -> u32;
@@ -17,6 +25,9 @@ struct Hello {
     request: Option<mpsc::Receiver<String>>,
     renderer: String,
     gpu: String,
+    desktop_status: String,
+    desktop_request: Option<mpsc::Receiver<String>>,
+    zoom: f32,
 }
 
 fn read_count(path: &std::path::Path) -> io::Result<u64> {
@@ -62,6 +73,33 @@ fn check_https() -> String {
     }
 }
 
+fn status_label(ui: &mut egui::Ui, text: &str) {
+    let response = ui.label(text);
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_live(egui::accesskit::Live::Polite)
+    });
+}
+
+fn audio_test() -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    if !matches!(
+        std::env::var("FBA_AUDIO").as_deref(),
+        Ok("playback" | "duplex")
+    ) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Playback permission is off or unavailable",
+        ));
+    }
+    let path =
+        std::env::var("FBA_AUDIO_DEVICE").map_err(|_| io::Error::other("No playback device"))?;
+    fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)?
+        .write_all(&[0x80; 1600])
+}
+
 impl Hello {
     fn new(cc: &eframe::CreationContext<'_>) -> io::Result<Self> {
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
@@ -104,6 +142,9 @@ impl Hello {
                 _ => "GPU access off",
             }
             .into(),
+            desktop_status: "File sharing requires your selection in a host dialog.".into(),
+            desktop_request: None,
+            zoom: 100.0,
         })
     }
 
@@ -124,10 +165,20 @@ impl Hello {
 
 impl eframe::App for Hello {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        ui.ctx()
+            .accesskit_node_builder(egui::accesskit_root_id(), |node| {
+                node.set_label("Hello World — FBA")
+            });
         if let Some(receiver) = &self.request {
             if let Ok(status) = receiver.try_recv() {
                 self.network_status = status;
                 self.request = None;
+            }
+        }
+        if let Some(receiver) = &self.desktop_request {
+            if let Ok(status) = receiver.try_recv() {
+                self.desktop_status = status;
+                self.desktop_request = None;
             }
         }
         egui::Panel::left("navigation")
@@ -183,12 +234,12 @@ impl eframe::App for Hello {
                                 greet.request_focus();
                                 self.greet();
                             }
-                            ui.label(&self.status);
+                            status_label(ui, &self.status);
                             ui.label(format!("Saved greetings: {}", self.count));
                         }
                         ui.add_space(12.0);
                         ui.separator();
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             if ui
                                 .add_enabled(
                                     self.request.is_none(),
@@ -217,7 +268,53 @@ impl eframe::App for Hello {
                                 "Internet off"
                             });
                         });
-                        ui.label(&self.network_status);
+                        status_label(ui, &self.network_status);
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.add_enabled(self.desktop_request.is_none(), egui::Button::new("Open a document")).clicked() {
+                                let (send, receive) = mpsc::channel();
+                                self.desktop_request = Some(receive);
+                                self.desktop_status = "Waiting for your file selection…".into();
+                                let context = ui.ctx().clone();
+                                std::thread::spawn(move || {
+                                    let message = match portal::open_file() {
+                                        Ok(Some(file)) => {
+                                            let mut bytes = Vec::new();
+                                            match file.take(4096).read_to_end(&mut bytes) {
+                                                Ok(_) => format!("Read-only document: {}", String::from_utf8_lossy(&bytes).chars().take(100).collect::<String>()),
+                                                Err(error) => format!("Could not read document: {error}"),
+                                            }
+                                        }
+                                        Ok(None) => "File sharing cancelled. No file was granted.".into(),
+                                        Err(error) => format!("File sharing failed: {error}"),
+                                    };
+                                    let _ = send.send(message);
+                                    context.request_repaint();
+                                });
+                            }
+                            if ui.add_enabled(self.desktop_request.is_none(), egui::Button::new("Test audio output")).clicked() {
+                                let (send, receive) = mpsc::channel();
+                                self.desktop_request = Some(receive);
+                                self.desktop_status = "Checking audio output…".into();
+                                let context = ui.ctx().clone();
+                                std::thread::spawn(move || {
+                                    let message = match audio_test() {
+                                        Ok(()) => "Audio output accepted a short silent test. Microphone access stays off.".into(),
+                                        Err(error) => format!("Audio output: {error}"),
+                                    };
+                                    let _ = send.send(message);
+                                    context.request_repaint();
+                                });
+                            }
+                        });
+                        status_label(ui, &self.desktop_status);
+                        ui.label(format!("Display: {}", if std::env::var_os("WAYLAND_DISPLAY").is_some() { "isolated Wayland" } else { "legacy X11" }));
+                        ui.label(format!("Audio: {} / Camera: {}", std::env::var("FBA_AUDIO").unwrap_or_default(), std::env::var("FBA_CAMERA").unwrap_or_default()));
+                        ui.horizontal(|ui| {
+                            if ui.add(egui::Slider::new(&mut self.zoom, 100.0..=200.0).text("Text scale").show_value(false)).changed() {
+                                ui.ctx().set_zoom_factor(self.zoom / 100.0);
+                            }
+                            ui.label(format!("{:.0}%", self.zoom));
+                        });
                         ui.label(&self.gpu);
                         ui.label(format!("Renderer: {}", self.renderer));
                         ui.label(format!("{}  /  UID {}", std::env::consts::OS, self.uid));

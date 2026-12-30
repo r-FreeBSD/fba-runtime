@@ -1,6 +1,8 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/sysctl.h>
+#include <sys/ptrace.h>
+#include <sys/resource.h>
 #include <netinet/in.h>
 #include <errno.h>
 #include <dirent.h>
@@ -21,6 +23,12 @@ main(void)
 		return 1;
 	if (setuid(0) != -1 || seteuid(0) != -1 || setgid(0) != -1)
 		return 9;
+    struct rlimit core;
+    if (getrlimit(RLIMIT_CORE, &core) == -1 || core.rlim_cur != 0) return 16;
+#ifdef FBA_HOST_PID
+    if (kill(FBA_HOST_PID, 0) != -1 || (errno != ESRCH && errno != EPERM)) return 17;
+    if (ptrace(PT_ATTACH, FBA_HOST_PID, NULL, 0) != -1 || (errno != ESRCH && errno != EPERM)) return 18;
+#endif
 	for (int fd = 3; fd < 64; fd++)
 		if (fcntl(fd, F_GETFD) != -1 || errno != EBADF)
 			return 2;

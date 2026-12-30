@@ -25,7 +25,7 @@ jobs:
         with:
           release: "15.1"
           prepare: |
-            pkg install -y libucl doas python3 xephyr socat xauth
+            pkg install -y libucl doas python3 xephyr socat xauth sway xdg-dbus-proxy py312-pygobject gtk3
           run: |
             set -eu
             freebsd-version

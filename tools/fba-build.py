@@ -20,7 +20,7 @@ def image_path(image, relative):
     if (not relative or path.is_absolute() or ".." in path.parts or str(path) == "."
             or "\\" in relative or any(ord(c) < 32 for c in relative)
             or path.parts[0].startswith(".fba-") or path.parts[0] == "manifest.json"
-            or str(path) == "dev/dri" or str(path).startswith("dev/dri/")):
+            or str(path).startswith("dev/")):
         raise ValueError(f"Unsafe or reserved image path: {relative}")
     return image.joinpath(*path.parts)
 

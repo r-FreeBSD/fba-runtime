@@ -20,7 +20,7 @@ complete source-to-window workflow with a Rust/egui app:
 fba build examples/hello-ui/fba.json
 # As administrator, for this local development example:
 fba install --allow-unsigned examples/hello-ui/dist/org.r-freebsd.HelloUI.fba
-# Back in your ordinary X11 desktop account:
+# Back in your ordinary desktop account:
 fba run org.r-freebsd.HelloUI
 ```
 
@@ -39,21 +39,20 @@ cleanup on cancellation. See [internet/GPU validation](docs/ACCESS-VALIDATION.md
 exact checks and limits, and [completion gates](docs/PROJECT_NOTES.md) for the
 work remaining before a release can claim the full application platform.
 
-GUI bundles can request a dedicated nested X11 display, using an ordinary-user
-frontend and native authorization. This is an experimental software-rendered
-path, not desktop-portal or physical-GPU qualification.
+GUI bundles can use an isolated Wayland compositor, a read-only file chooser,
+filtered notification and accessibility buses, and explicit GPU/audio/camera
+permissions. The Hello World UI demonstrates file consent, HTTPS, audio output,
+accessible controls and live status announcements. Legacy nested X11 remains
+available for older bundles. See [desktop permissions](docs/DESKTOP.md) and
+[native desktop validation](docs/DESKTOP-VALIDATION.md) for the tested boundaries.
 
-Internet-enabled apps use an administrator-provisioned PF anchor backend with
-per-app rules and isolated VNETs. Launch preserves existing host firewall rules,
-tables, states and forwarding policy. Optional GPU permission exposes only render
-nodes already accessible to the caller, with software fallback when absent.
-See [permissions and host provisioning](docs/NETWORK.md) for setup and limits.
-The Hello World UI demonstrates an explicit HTTPS check and reports its actual
-renderer. Nested X11 GPU acceleration and physical GPU operation are unqualified.
+Internet-enabled apps use administrator-provisioned PF hooks and isolated VNETs.
+Launch preserves existing host firewall rules, tables, states and forwarding
+policy. See [network/device provisioning](docs/NETWORK.md).
 
-Desktop portals, audio/camera access, repository discovery/downloads, shared
-runtime management, and resource quotas remain release gates. Use disposable
-VMs and trusted test applications; this is not a production isolation claim.
+This remains experimental: full standard desktop portals, physical GPU/camera
+qualification, resource quotas and independent security review are release gates.
+Use disposable VMs and trusted test applications. See the [security model](docs/SECURITY.md).
 FreeBSD is the initial target; other BSDs require separate backends or validation.
 
 ## Build and install the host runtime
@@ -61,7 +60,8 @@ FreeBSD is the initial target; other BSDs require separate backends or validatio
 On FreeBSD:
 
 ```sh
-pkg install libucl doas python3 xephyr socat xauth
+pkg install libucl doas python3 xephyr socat xauth \
+  sway xdg-dbus-proxy py312-pygobject gtk3
 make
 # Run the install step as administrator, or stage it with DESTDIR.
 make install
@@ -77,7 +77,7 @@ from base or ports; native package metadata records the library provider
 actually selected by the build. Build and staging do not change firewall or authorization policy.
 Install executables only into directories controlled by root.
 `make package` creates an experimental native package in `dist/`, recording the
-installed libucl and doas dependency versions. Its file ownership is explicitly
+installed runtime dependency versions. Its file ownership is explicitly
 root/wheel even when built as an ordinary user.
 
 `make install` installs `bin/fba` and `libexec/fba-run-helper`, both without
@@ -135,10 +135,10 @@ the active image unchanged. Older revision directories are retained until
 uninstall; automatic garbage collection and power-loss durability are release
 gates. Version strings are labels, not a semantic-version ordering policy.
 
-GUI support also exposes a per-run authenticated Unix socket proxy and the fixed
-null, zero, random, and urandom devices. The app does not receive the host
-desktop socket, session cookie, or session bus. GPU render nodes require a separate
-explicit permission.
+GUI support exposes private per-app display sockets and the fixed null, zero,
+random and urandom devices. Optional filtered buses, read-only file consent and
+directional media/GPU grants are described in [DESKTOP.md](docs/DESKTOP.md).
+The host display cookie, control socket and unrestricted buses are not exposed.
 
 Each user receives a separate writable home at `/.fba-state` inside the jail.
 Its backing directory is `/var/db/fba/data/<uid>/<app-id>`, with mode 0700 and

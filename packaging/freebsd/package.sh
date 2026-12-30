@@ -2,7 +2,7 @@
 set -eu
 
 : "${PREFIX:=/usr/local}"
-: "${VERSION:=0.2.0}"
+: "${VERSION:=0.3.0}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/fba-package.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 mkdir -p "$work/root" dist
@@ -22,18 +22,22 @@ licenselogic: "single"
 licenses: ["MIT"]
 deps: {
 MANIFEST
-for dependency in libucl doas python3 xephyr socat xauth; do
+for dependency in libucl doas python3 xephyr socat xauth sway xdg-dbus-proxy py312-pygobject gtk3; do
     pkg query '  "%n": { origin: "%o", version: "%v" },' "$dependency" >> "$work/manifest"
 done
 printf '}\n' >> "$work/manifest"
 cat > "$work/plist" <<'PLIST'
 @(root,wheel,0555) bin/fba
 @(root,wheel,0555) libexec/fba-run-helper
+@(root,wheel,0555) libexec/fba-session-child
 @(root,wheel,0444) libexec/fba-build.py
 @(root,wheel,0444) libexec/fba-gui.py
+@(root,wheel,0444) libexec/fba-portal.py
 @(root,wheel,0444) share/doc/fba-runtime/README.md
 @(root,wheel,0444) share/doc/fba-runtime/BUNDLES.md
 @(root,wheel,0444) share/doc/fba-runtime/NETWORK.md
+@(root,wheel,0444) share/doc/fba-runtime/DESKTOP.md
+@(root,wheel,0444) share/doc/fba-runtime/SECURITY.md
 @(root,wheel,0444) share/doc/fba-runtime/HELLO-UI.md
 @(root,wheel,0444) share/licenses/fba-runtime/LICENSE
 @(root,wheel,0444) share/examples/fba-runtime/doas.conf.sample

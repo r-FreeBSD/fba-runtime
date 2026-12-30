@@ -1,4 +1,4 @@
-# Per-app internet and GPU permissions
+# Per-app internet and device permissions
 
 An administrator approves the permissions in an installed app's manifest.
 Review `fba info app.fba` before installing or updating it: updates can request
@@ -70,8 +70,8 @@ Add `"gpu"` to `permissions.devices` to request optional DRM render-node access.
 Without it the app receives no render nodes and the graphical launcher forces
 software rendering. With it FBA checks which `/dev/dri/renderD<number>` character
 devices the invoking account can actually open, then exposes only those devices
-through a private devfs mount, with render nodes restricted to mode 0600 for
-that caller inside this mount. Host device ownership, modes and rulesets are unchanged.
+through a private devfs mount, with root-owned nodes retaining the source group and only the source read/write
+permission bits. The app cannot chmod nodes to widen its grant. Host device ownership, modes and rulesets are unchanged.
 FBA creates an unused private ruleset in 60000–61023, hides all devices, and adds
 only the exact permitted paths before mounting it. Those rules also hide newly
 attached devices. Exit unmounts the private devfs and removes only its owned
@@ -79,7 +79,7 @@ ruleset; other mounts and rulesets are untouched. Host permissions, group member
 drivers, display ownership and firewall rules are unchanged. No `card*`, control
 nodes, host `/dev` bind mount, GPU passthrough or elevated GPU privilege is granted.
 No accessible render node means a visible software fallback, not a launch error.
-`dev/dri` is reserved and cannot be supplied by a bundle.
+All `dev/` contents are reserved and cannot be supplied by a bundle.
 
 An app must bundle appropriate userspace drivers and use a render-node-capable
 API such as EGL/GBM. The Hello World recipe includes Mesa EGL/GBM and Intel/AMD/
@@ -87,17 +87,37 @@ virtio driver names in addition to software rendering. The SDK retains safe
 relative library aliases instead of copying the same driver object repeatedly.
 Vendor-specific GPU stacks are not qualified.
 
-The current authenticated nested X11 byte proxy cannot carry DRI3 file
-descriptors. **A GPU permission does not establish accelerated rendering of that
-window.** Hello World reports `GL_RENDERER` separately from device availability;
-`llvmpipe` is software. Render nodes enable apps designed to use them directly,
-but physical GPU operation, driver/jail compatibility, performance and a desktop
-transport with hardware acceleration still require hardware acceptance tests.
-Render-node access shares a kernel driver and expands the sandbox's attack surface.
+Native Wayland passes Unix file descriptors, permitting DMA-BUF transport where
+supported by the host driver and compositor. Legacy nested X11's byte proxy
+cannot carry DRI3 descriptors. **A GPU permission does not establish accelerated
+rendering.** Hello World reports `GL_RENDERER` separately; `llvmpipe` is software.
+Physical GPU operation, driver/jail compatibility and performance still require
+hardware acceptance tests. Render-node access shares a kernel driver and expands
+the sandbox's attack surface.
+
+## Audio and camera devices
+
+`audio-playback` grants only write access to caller-accessible `/dev/dsp<number>`
+OSS nodes; `audio-record` grants only read access. Both grant duplex access.
+`camera` grants caller-accessible `/dev/video<number>` nodes. Discovery checks
+access as the caller without opening or activating capture devices. Nodes are
+root-owned, retain source groups and modes intersected with the granted direction,
+and cannot be chmodded by the app. Host device permissions are unchanged.
+No mixer, sndstat, raw USB, card/control node or entire host `/dev` is shared.
+The private devfs rules hide future unapproved hotplug devices as well.
+
+`FBA_AUDIO`, `FBA_AUDIO_DEVICE`, `FBA_CAMERA` and `FBA_CAMERA_DEVICE` describe the
+actual exposed capability inside the jail. Missing devices report unavailable;
+apps must handle absence and open errors. These are coarse, administrator-approved
+device grants, without per-use capture prompts or stream mediation. Do not grant
+recording or camera access casually. The sample requests playback and optional
+camera discovery, and never requests microphone recording. Emulated OSS playback
+and microphone denial were checked; real camera capture and hardware audio remain
+qualification work. See [desktop security](SECURITY.md).
 
 ## Hello World demonstration
 
-The supplied recipe requests internet and optional GPU access. After host
+The supplied recipe requests internet, Wayland, optional GPU/playback/camera, and narrow desktop access. After host
 provisioning, build/install it normally and click **Check internet**. Only this
 explicit click sends a request, to `https://example.com/`; the GUI remains
 responsive. The bundled FreeBSD `fetch` client verifies TLS using the certificate
