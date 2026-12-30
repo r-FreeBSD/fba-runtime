@@ -137,6 +137,9 @@ network_start(AppNetwork *net, const char *root)
 	for (const char *p = external; *p; p++)
 		if (!isalnum((unsigned char)*p) && *p != '_')
 			return false;
+	/* The atomic clone ioctl does not autoload its interface driver. */
+	char *module[] = { "/sbin/kldload", "-n", "if_epair", NULL };
+	if (run_command(module[0], module, NULL) != 0) return false;
 	int control = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if (control == -1) return false;
 	struct ifreq request = { 0 };

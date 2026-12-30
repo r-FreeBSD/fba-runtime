@@ -2,7 +2,9 @@
 
 FBA runs the GUI and desktop brokers as the invoking ordinary user. Native doas
 authorization permits only the root jail helper to launch an installed app ID.
-App permissions come from that installed, locked manifest. Installing or updating
+App permissions come from that installed, locked manifest. The AppJail
+[backend](BACKEND.md) changes jail lifecycle only; these desktop permissions and
+ordinary-user brokers retain the same contract. Installing or updating
 an app is the administrator's permission approval step; review `fba info` first.
 There is no runtime override that grants additional permissions.
 

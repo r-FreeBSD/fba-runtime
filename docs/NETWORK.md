@@ -6,6 +6,10 @@ additional permissions. There are no command-line or environment overrides
 that grant an app more access. Authentication authorizes launching that installed
 app as the caller; it does not authorize arbitrary commands or a root GUI.
 
+AppJail manages jail lifecycle only. FBA retains this network backend; it does
+not enable AppJail NAT or load its host firewall configuration. See
+[BACKEND.md](BACKEND.md).
+
 ## Internet access
 
 `permissions.network: false` keeps an empty VNET, with no host or internet
@@ -17,6 +21,9 @@ multicast, reserved and host destination addresses are denied, apart from the
 explicit DNS exception. Incoming connections, raw IP sockets and IPv6 internet
 access are not granted. Internet access can transmit app data; grant it only to
 apps you trust. This is a network permission, not a domain allowlist.
+
+Internet launch loads the base `if_epair` interface module when needed; it
+does not load or enable PF.
 
 The initial backend reserves **10.253.0.0/30**, uses an ephemeral epair, and
 serializes app launches. It refuses overlapping host addresses or a more-specific
