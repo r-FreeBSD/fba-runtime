@@ -73,11 +73,6 @@ Enter a prompt, create an image, select it in the gallery, and choose
 **Save image as…**. If Oqelith or the model is missing, connection/generation
 fails visibly; the gallery and Save As remain available.
 
-![Imagine exports a real Oqelith-generated PNG through Save As on FreeBSD](images/imagine-generation/imagine-saved.png)
-
-The recorded native demo uses a 64 × 64, one-step generation to check the full
-path. See the validation record for its exact scope and GPU hardware limits.
-
 ## What the boundary permits
 
 The host runs an ordinary-user image broker for this app session and passes
@@ -105,6 +100,4 @@ VNET or host network exceptions. Existing host firewall and device policies
 remain authoritative. A model download, if you choose one separately, uses the
 host's existing network policy.
 
-See [native validation](IMAGE-GENERATION-VALIDATION.md) for the exact build,
-real inference, permission, screenshot and hardware evidence. The overall
-runtime remains experimental; these checks do not certify a production sandbox.
+The overall runtime remains experimental and is not certified as a production sandbox.

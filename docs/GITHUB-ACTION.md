@@ -148,7 +148,4 @@ GitHub Release. The app retains the permissions declared in its recipe.
 Granting internet in a recipe never overrides the eventual host's firewall.
 Build dependency downloads are separate from an installed app's permissions.
 
-This action wrapper is newly authored. Consult the [current validation record](INSTALL-VALIDATION.md)
-for observed local helper and hosted workflow results; a successful native app
-build alone does not establish that the GitHub wrapper ran successfully. GUI,
-GPU and desktop integration still need their own target-system tests.
+A successful native app build alone does not establish that the GitHub wrapper ran successfully. GUI, GPU and desktop integration remain separate release gates.

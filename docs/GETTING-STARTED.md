@@ -97,12 +97,7 @@ Your UID may differ. `jailed=1` means the app is running in its jail.
 Run it again: the counter increases because the app keeps its saved data.
 Each user and app gets separate data.
 
-![Terminal demonstration of the native Zig, Go, Java and Objective-C FBA console samples](images/native-language-demo.png)
-
-Fresh native demonstration: FreeBSD 15.1 amd64 with runtime 0.4.3. All four
-apps run as ordinary UID 1001 in separate jails, with internet off and separate
-launch counters. See the [capture details](images/README.md) for the test setup.
-These are console programs; GUI support for those languages needs separate tests.
+These are console programs; GUI support for those languages remains a separate release gate.
 
 ## Choose another language
 
@@ -137,13 +132,6 @@ It requires an ordinary-user desktop session and the documented desktop tools.
 For an offline demonstration, set `app.permissions.network` to `false` in its
 recipe before building it. Software graphics are available when no usable GPU
 render device is present.
-
-![Hello World FBA window showing saved greetings, internet status, isolated Wayland and software graphics](images/hello-world.png)
-
-Recorded demonstration: FreeBSD 15.1 amd64, FBA runtime 0.4.1, ordinary UID 1001.
-This image shows isolated Wayland, software rendering and an internet grant that
-had been separately approved on the test system. It records that earlier demo;
-it does not qualify new package versions or physical GPU support.
 
 ## Understand permissions and the firewall
 
@@ -222,6 +210,4 @@ administrative action after backup.
 | GPU unavailable or `llvmpipe` | The app is using software graphics; a GPU permission alone does not establish hardware support. |
 | An interrupted app left resources behind | Stop and ask the administrator to follow the [recovery instructions](../README.md#failure-and-recovery). Do not delete mounted app directories or flush the host firewall. |
 
-For exact tested versions and remaining limits, see
-[native language results](LANGUAGE-VALIDATION.md),
-[desktop results](DESKTOP-VALIDATION.md) and the [security model](SECURITY.md).
+See the [security model](SECURITY.md) for remaining limits.
