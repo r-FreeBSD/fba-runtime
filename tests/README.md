@@ -233,3 +233,5 @@ The Rust Hello World client's tests check that it sends no content before
 consent and waits for a successful save acknowledgement. Run them with
 `cargo test --locked --manifest-path examples/hello-ui/Cargo.toml`.
 See [Save As](../docs/SAVE-AS.md) and [native evidence](../docs/SAVE-AS-VALIDATION.md).
+
+## Local image service

@@ -1,7 +1,7 @@
 CC?=cc
 LOCALBASE?=/usr/local
 PREFIX?=/usr/local
-VERSION?=0.4.4
+VERSION?=0.5.0
 CFLAGS?=-O2 -Wall -Wextra -Wpedantic
 CPPFLAGS+=-I$(LOCALBASE)/include -DFBA_PREFIX='"$(PREFIX)"'
 LDFLAGS+=-L$(LOCALBASE)/lib
