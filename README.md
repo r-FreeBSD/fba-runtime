@@ -225,8 +225,8 @@ remove `/var/db/fba/data` as part of image cleanup. Hidden install staging and
 unselected revision directories can remain after abrupt interruption; inspect
 and back them up before administrator cleanup.
 
-Bundles currently require the exact host release string and architecture, and
-IDs start with `org.r-freebsd.`. Review the
+Bundles run on the FreeBSD release they were built for and later releases of the
+same major version, on the same architecture. Patch levels do not matter. IDs start with `org.r-freebsd.`. Review the
 [bundle authoring guide](docs/BUNDLES.md) before building an image.
 
 ## Development

@@ -699,6 +699,44 @@ done:
 	return ok;
 }
 
+/* Accept only "MAJOR.MINOR-RELEASE[-pN]" or "MAJOR.MINOR-STABLE[-...]". */
+static bool
+parse_release(const char *text, unsigned long *major, unsigned long *minor, bool *stable)
+{
+	char *end;
+	if (!isdigit((unsigned char)*text))
+		return false;
+	*major = strtoul(text, &end, 10);
+	if (*end != '.' || !isdigit((unsigned char)end[1]))
+		return false;
+	*minor = strtoul(end + 1, &end, 10);
+	if (*major > 1000 || *minor > 1000)
+		return false;
+	*stable = strncmp(end, "-STABLE", 7) == 0;
+	if (!*stable && strncmp(end, "-RELEASE", 8) != 0)
+		return false;
+	end += *stable ? 7 : 8;
+	return *end == '\0' || *end == '-';
+}
+
+/*
+ * Bundles carry their own userland, so only the kernel ABI matters. FreeBSD keeps
+ * it backward compatible within a major version. Development branches make no
+ * such promise and still need an exact match.
+ */
+static bool
+release_compatible(const char *bundle, const char *host)
+{
+	unsigned long bundle_major, bundle_minor, host_major, host_minor;
+	bool bundle_stable, host_stable;
+	if (strcmp(bundle, host) == 0)
+		return true;
+	return parse_release(bundle, &bundle_major, &bundle_minor, &bundle_stable) &&
+	    parse_release(host, &host_major, &host_minor, &host_stable) &&
+	    bundle_major == host_major && (host_minor > bundle_minor ||
+	    (host_minor == bundle_minor && (host_stable || !bundle_stable)));
+}
+
 static bool
 runtime_matches(const Manifest *m)
 {
@@ -706,8 +744,8 @@ runtime_matches(const Manifest *m)
 	if (uname(&u) == -1)
 		return false;
 	if (strcmp(m->architecture, u.machine) != 0 ||
-	    strcmp(m->runtime_release, u.release) != 0) {
-		fprintf(stderr, "Bundle targets FreeBSD %s/%s; host is %s/%s\n",
+	    !release_compatible(m->runtime_release, u.release)) {
+		fprintf(stderr, "Bundle needs FreeBSD %s/%s or a later release of the same major version; host is %s/%s\n",
 		    m->runtime_release, m->architecture, u.release, u.machine);
 		return false;
 	}

@@ -37,7 +37,8 @@ own application, loader, libraries, data, license notices, and root
 `manifest.json`. Dependencies must exist inside the image; host libraries are
 not mounted into it. There is no Linux compatibility layer.
 
-Create the image on the intended FreeBSD release and architecture. Retain the
+Create the image on the oldest FreeBSD release you intend to support, on the
+intended architecture. Retain the
 origin, exact versions, and licenses of everything copied from FreeBSD packages
 or upstream sources. Do not copy a developer's home, secrets, package signing
 keys, device nodes, or host configuration into an image.
@@ -67,7 +68,12 @@ The command is a regular executable with an absolute path inside the jail. The
 license is a regular file with an image-relative path. Those paths cannot have
 symlink ancestors. `runtime_package_manifest` can optionally name a regular
 image-relative file recording packaged dependencies and their provenance.
-Release and architecture must match `uname -r` and `uname -m` exactly.
+Architecture must match `uname -m` exactly. A bundle built on a RELEASE or STABLE
+system runs on that release and on later releases of the same major version;
+patch levels such as `-p8` are ignored. For example, a `15.1-RELEASE` bundle runs
+on `15.1-RELEASE-p8` and `15.2-RELEASE`, but not on 15.0 or 16.0. A STABLE bundle
+needs a STABLE host or a later minor release. CURRENT and other prerelease
+builds have no stable kernel ABI and require an exact `uname -r` match.
 
 Only regular files, directories, and symlinks that stay within the jail's path
 namespace are supported. Hard links, devices, FIFOs, duplicate normalized paths,
