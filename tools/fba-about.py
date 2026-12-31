@@ -35,7 +35,7 @@ def read_app(app_id):
     return name, version, display, permissions
 
 
-def main(app_id):
+def main(app_id, desktop=False):
     if os.getuid() == 0 or os.getuid() != os.geteuid():
         raise ValueError("Open About as an ordinary desktop user")
 
@@ -83,7 +83,9 @@ def main(app_id):
     close.connect("clicked", lambda _: window.close())
     footer.pack_end(close, False, False, 0)
     window.connect("delete-event", lambda *_: busy)
-    terminal = sys.stdin.isatty() and sys.stderr.isatty()
+    terminal = not desktop and sys.stdin.isatty() and sys.stderr.isatty()
+    graphical = os.access(PREFIX / "bin/pkexec", os.X_OK)
+    can_authorize = terminal or graphical
 
     def render():
         nonlocal updating
@@ -91,16 +93,17 @@ def main(app_id):
         for key, control in switches.items():
             control.set_active(permissions[key] == "on")
             control.set_state(permissions[key] == "on")
-            control.set_sensitive(terminal and not busy and permissions[key] != "unavailable")
+            control.set_sensitive(can_authorize and not busy and permissions[key] != "unavailable")
             control.set_tooltip_text("The installed bundle does not request this permission"
                                      if permissions[key] == "unavailable" else None)
         close.set_sensitive(not busy)
-        remove.set_sensitive(terminal and not busy)
+        remove.set_sensitive(can_authorize and not busy)
         updating = False
 
-    def complete(success, removing):
+    def complete(code, removing):
         nonlocal busy
         busy = False
+        success = code == 0
         if success and removing:
             window.destroy()
             return False
@@ -113,26 +116,41 @@ def main(app_id):
             render()
             remove.set_sensitive(False)
             return False
-        status.set_text("Permission saved. It applies on the next launch." if success else
-                        "The change was not completed. See the terminal for details.")
+        if success:
+            status.set_text("Permission saved. It applies on the next launch.")
+        elif not terminal and code == 126:
+            status.set_text("Authorization canceled.")
+        elif not terminal and code == 127:
+            status.set_text("Authorization was unavailable or denied. Check your desktop authorization agent.")
+        else:
+            status.set_text("The change could not be completed. Close the app and try again.")
         render()
         return False
 
     def authorize(arguments, removing=False):
         nonlocal busy
-        if busy or not terminal:
+        if busy or not can_authorize:
             return
         busy = True
-        status.set_text("Authorize this action in the terminal that opened About.")
+        if terminal:
+            helper = ([str(PREFIX / "bin/fba"), "uninstall"] if removing else
+                      [str(PREFIX / "libexec/fba-permissions-helper")])
+            command = [str(PREFIX / "bin/doas"), *helper, *arguments]
+            status.set_text("Authorize this action in the terminal that opened About.")
+        else:
+            command = [str(PREFIX / "bin/pkexec"), "--disable-internal-agent",
+                       str(PREFIX / "libexec/fba-desktop-helper"),
+                       "uninstall" if removing else "permission", *arguments]
+            status.set_text("Authorize this action in the desktop prompt.")
         render()
 
         def run():
             try:
-                success = subprocess.run([str(PREFIX / "bin/doas"), *arguments]).returncode == 0
+                code = subprocess.run(command).returncode
             except OSError as error:
                 print(f"FBA authorization: {error}", file=sys.stderr)
-                success = False
-            GLib.idle_add(complete, success, removing)
+                code = 127
+            GLib.idle_add(complete, code, removing)
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -140,8 +158,7 @@ def main(app_id):
         if updating:
             return False
         if permissions[key] != "unavailable":
-            authorize([str(PREFIX / "libexec/fba-permissions-helper"), app_id,
-                       key, "on" if active else "off"])
+            authorize([app_id, key, "on" if active else "off"])
         return True
 
     for key, title_text in LABELS.items():
@@ -156,7 +173,7 @@ def main(app_id):
         control.connect("state-set", toggle, key)
 
     def confirm(_button):
-        dialog = Gtk.MessageDialog(transient_for=window, modal=True,
+        dialog = Gtk.MessageDialog(title="Confirm uninstall", transient_for=window, modal=True,
                                    message_type=Gtk.MessageType.WARNING,
                                    buttons=Gtk.ButtonsType.CANCEL,
                                    text=f"Uninstall {name}?")
@@ -166,11 +183,11 @@ def main(app_id):
         response = dialog.run()
         dialog.destroy()
         if response == Gtk.ResponseType.ACCEPT:
-            authorize([str(PREFIX / "bin/fba"), "uninstall", app_id], removing=True)
+            authorize([app_id], removing=True)
 
     remove.connect("clicked", confirm)
-    if not terminal:
-        status.set_text("Open About from a terminal to authorize changes.")
+    if not can_authorize:
+        status.set_text("Desktop authorization is unavailable.")
     render()
     window.show_all()
     Gtk.main()
@@ -178,9 +195,10 @@ def main(app_id):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 2:
+        desktop = len(sys.argv) == 3 and sys.argv[2] == "--desktop"
+        if len(sys.argv) != 2 and not desktop:
             raise ValueError("Expected one installed FBA app ID")
-        main(sys.argv[1])
+        main(sys.argv[1], desktop=desktop)
     except (OSError, ValueError, ImportError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"FBA About: {error}", file=sys.stderr)
         sys.exit(1)

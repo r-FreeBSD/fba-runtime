@@ -1,7 +1,8 @@
 # Desktop permissions
 
-FBA runs the GUI and desktop brokers as the invoking ordinary user. Native doas
-authorization permits only the root jail helper to launch an installed app ID.
+FBA runs the GUI and desktop brokers as the invoking ordinary user. Desktop
+launchers use polkit to authorize the root jail helper. Terminal launch uses
+doas. Each helper can launch only an installed app ID.
 App permissions come from that installed, locked manifest. The AppJail
 [backend](BACKEND.md) changes jail lifecycle only; these desktop permissions and
 ordinary-user brokers retain the same contract. Installing or updating
@@ -32,11 +33,22 @@ not host capability grants.
 
 ## Change an installed app's permissions
 
-Run `fba about org.r-freebsd.HelloUI` from your desktop terminal to see
-which permissions Hello World currently has. Close the app first, then use
-its switches and authorize the change in the terminal. Your settings apply
-on the next launch. The available switches are limited to the permissions
-declared in the installed bundle.
+Choose **About** from the Hello World launcher's menu to see current
+permissions. Close the app first, then use its switches and authenticate
+in your desktop prompt. Your settings apply on the next launch. The
+available switches are limited to the permissions declared in the bundle.
+
+Use a desktop with launcher actions and an active local session recognized
+by polkit. Start system D-Bus and use the authentication agent provided by
+your desktop. If the agent is missing, graphical actions fail without applying
+changes. Opening a GUI app or uninstalling from the launcher requires
+administrator authentication. Editing your own permissions uses your account.
+You can also open About from a terminal with `fba about org.r-freebsd.HelloUI`
+and the optional doas rules.
+
+FreeBSD process-visibility restrictions can prevent polkit from identifying
+the requesting account. In that configuration, About can display permissions
+and the authorized terminal commands provide access to changes.
 
 ![Example About window with internet access off and graphics acceleration on](screenshots/hello-world-about.png)
 
