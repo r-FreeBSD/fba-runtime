@@ -127,6 +127,8 @@ usage(void)
 	    "  fba rollback <app-id>\n"
 	    "  fba list\n"
 	    "  fba about <app-id> (desktop settings)\n"
+	    "  fba launch <app-id> (graphical authorization)\n"
+	    "  fba export-launcher <app-id> (administrator)\n"
 	    "  fba app-permissions <app-id>\n"
 	    "  fba run <app-id> (native doas authorization)\n"
 	    "  fba run --user <account> <app-id> (administrator)\n"
@@ -1183,6 +1185,8 @@ lock_database(void)
 
 static int remove_entry(const char *, const struct stat *, int, struct FTW *);
 
+#include "desktop.h"
+
 static int
 install_bundle(const char *filename, const char *publisher, const char *signature)
 {
@@ -1226,6 +1230,8 @@ install_bundle(const char *filename, const char *publisher, const char *signatur
 		nftw(staging, remove_entry, 32, FTW_DEPTH | FTW_PHYS | FTW_MOUNT);
 		goto done;
 	}
+	if (m.gui && !write_launcher(final, &m))
+		fprintf(stderr, "App installed. Run fba export-launcher %s as administrator to retry the desktop entry\n", m.id);
 	printf("Installed %s %s\n", m.name, m.version);
 	rc = 0;
 done:
@@ -1274,6 +1280,8 @@ update_bundle(const char *filename, const char *publisher, const char *signature
 	    !write_selection(appdir, strrchr(staging, '/') + 1, current))
 		goto done;
 	published = true;
+	if (!write_launcher(appdir, &m))
+		fprintf(stderr, "App updated. Run fba export-launcher %s as administrator to retry the desktop entry\n", m.id);
 	printf("Updated %s %s -> %s\n", m.id, installed.version, m.version);
 	rc = 0;
 done:
@@ -1311,6 +1319,8 @@ rollback_app(const char *id)
 	    strcmp(m.id, id) != 0 || !runtime_matches(&m) || !validate_extracted(root, &m) ||
 	    !write_selection(appdir, previous, current))
 		return EX_DATAERR;
+	if (!write_launcher(appdir, &m))
+		fprintf(stderr, "App rolled back. Run fba export-launcher %s as administrator to retry the desktop entry\n", id);
 	printf("Rolled back %s to %s\n", id, m.version);
 	return 0;
 }
@@ -1352,6 +1362,8 @@ uninstall_app(const char *id)
 		perror("remove installed app");
 		return EX_IOERR;
 	}
+	if (!remove_launcher(appdir, id))
+		fprintf(stderr, "App uninstalled. Could not remove its desktop entry\n");
 	printf("Uninstalled %s\n", id);
 	return 0;
 }
@@ -1716,6 +1728,46 @@ cleanup:
 	return exit_code < 0 ? EX_SOFTWARE : exit_code;
 }
 
+static int
+run_helper(const char *id, const char *user, const char *token)
+{
+	pid_t parent = getppid();
+	int sig = SIGTERM;
+	if (parent == 1 || procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &sig) == -1 || getppid() != parent)
+		return EX_OSERR;
+	return run_app(id, user, token);
+}
+
+static int
+desktop_helper(int argc, char **argv)
+{
+	const char *caller = getenv("PKEXEC_UID");
+	if (getuid() != 0 || geteuid() != 0 || caller == NULL || *caller == '\0' ||
+	    strspn(caller, "0123456789") != strlen(caller)) {
+		fprintf(stderr, "This action requires desktop authorization\n");
+		return EX_NOPERM;
+	}
+	errno = 0;
+	unsigned long long value = strtoull(caller, NULL, 10);
+	uid_t uid = (uid_t)value;
+	if (errno != 0 || uid == 0 || (unsigned long long)uid != value)
+		return EX_NOPERM;
+	struct passwd *pw = getpwuid(uid);
+	if (pw == NULL)
+		return EX_NOUSER;
+	if (argc == 5 && strcmp(argv[1], "permission") == 0)
+		return set_app_permission(argv[2], argv[3], argv[4], uid);
+	if (argc == 3 && strcmp(argv[1], "uninstall") == 0)
+		return uninstall_app(argv[2]);
+	if (argc == 4 && strcmp(argv[1], "launch") == 0 && valid_gui_token(argv[2])) {
+		char user[256];
+		if (strlcpy(user, pw->pw_name, sizeof(user)) >= sizeof(user))
+			return EX_NOUSER;
+		return run_helper(argv[3], user, argv[2]);
+	}
+	return EX_USAGE;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1726,6 +1778,8 @@ main(int argc, char **argv)
 	sigaction(SIGHUP, &sa, NULL);
 	const char *name = strrchr(argv[0], '/');
 	name = name != NULL ? name + 1 : argv[0];
+	if (strcmp(name, "fba-desktop-helper") == 0)
+		return desktop_helper(argc, argv);
 	if (strcmp(name, "fba-session-child") == 0) {
 		if (argc < 2 || argv[1][0] != '/' || getuid() == 0 || getuid() != geteuid() || getgid() != getegid()) {
 			fprintf(stderr, "Desktop child supervision requires an ordinary user and an absolute executable\n");
@@ -1750,10 +1804,15 @@ main(int argc, char **argv)
 	}
 	if (argc == 3 && strcmp(argv[1], "app-permissions") == 0)
 		return print_app_permissions(argv[2]);
-	if (argc == 3 && strcmp(argv[1], "about") == 0) {
-		if (getuid() == 0 || getuid() != geteuid() || !valid_id(argv[2]))
+	if (argc == 3 && strcmp(argv[1], "export-launcher") == 0)
+		return export_launcher(argv[2]);
+	if ((argc == 3 || (argc == 4 && strcmp(argv[2], "--desktop") == 0)) &&
+	    strcmp(argv[1], "about") == 0) {
+		const char *id = argv[argc - 1];
+		if (getuid() == 0 || getuid() != geteuid() || !valid_id(id))
 			return EX_NOPERM;
-		execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-about.py", argv[2], NULL);
+		execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-about.py",
+		    id, argc == 4 ? "--desktop" : NULL, NULL);
 		perror("FBA About panel is unavailable");
 		return EX_UNAVAILABLE;
 	}
@@ -1764,11 +1823,7 @@ main(int argc, char **argv)
 			fprintf(stderr, "Run helper requires native doas authorization and an installed app ID\n");
 			return EX_NOPERM;
 		}
-		pid_t parent = getppid();
-		int sig = SIGTERM;
-		if (parent == 1 || procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &sig) == -1 || getppid() != parent)
-			return EX_OSERR;
-		return run_app(gui ? argv[3] : argv[1], user, gui ? argv[2] : NULL);
+		return run_helper(gui ? argv[3] : argv[1], user, gui ? argv[2] : NULL);
 	}
 	if ((argc == 3 || (argc == 5 && strcmp(argv[3], "--output") == 0)) && strcmp(argv[1], "build") == 0) {
 		if (geteuid() == 0) {
@@ -1782,7 +1837,8 @@ main(int argc, char **argv)
 		perror("FBA build tools are unavailable");
 		return EX_UNAVAILABLE;
 	}
-	if (argc == 3 && strcmp(argv[1], "run") == 0 && geteuid() != 0) {
+	if (argc == 3 && (strcmp(argv[1], "run") == 0 || strcmp(argv[1], "launch") == 0) && geteuid() != 0) {
+		bool desktop = strcmp(argv[1], "launch") == 0;
 		if (!valid_id(argv[2]))
 			return EX_USAGE;
 		char appdir[PATH_MAX], root[PATH_MAX];
@@ -1791,10 +1847,13 @@ main(int argc, char **argv)
 		    !installed_root(appdir, root, &m) || strcmp(m.id, argv[2]) != 0)
 			return EX_NOINPUT;
 		if (m.gui) {
-			execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-gui.py", argv[2], NULL);
+			execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-gui.py",
+			    argv[2], desktop ? "--desktop" : NULL, NULL);
 			perror("FBA graphical launcher is unavailable");
 			return EX_UNAVAILABLE;
 		}
+		if (desktop)
+			return EX_USAGE;
 		execl(FBA_PREFIX "/bin/doas", "doas", FBA_PREFIX "/libexec/fba-run-helper", argv[2], NULL);
 		perror("native FBA authorization is unavailable");
 		return EX_UNAVAILABLE;

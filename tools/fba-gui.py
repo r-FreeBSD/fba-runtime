@@ -130,7 +130,7 @@ def has_render_node():
     return False
 
 
-def launch(app_id):
+def launch(app_id, desktop=False):
     if os.geteuid() == 0:
         raise ValueError("Launch the UI as your ordinary desktop account")
     if not re.fullmatch(r"org\.r-freebsd\.[A-Za-z0-9][A-Za-z0-9.-]*", app_id):
@@ -146,8 +146,12 @@ def launch(app_id):
     state = Path("/var/db/fba/data") / str(os.getuid()) / app_id
     previous_umask = os.umask(0o077)
     try:
-        helper = subprocess.Popen([str(PREFIX / "bin/doas"), str(PREFIX / "libexec/fba-run-helper"),
-                                   "--gui", token, app_id], stdout=subprocess.PIPE)
+        if desktop:
+            command = [str(PREFIX / "bin/pkexec"), "--disable-internal-agent",
+                       str(PREFIX / "libexec/fba-desktop-helper"), "launch"]
+        else:
+            command = [str(PREFIX / "bin/doas"), str(PREFIX / "libexec/fba-run-helper"), "--gui"]
+        helper = subprocess.Popen([*command, token, app_id], stdout=subprocess.PIPE)
         # Policy arrives from the locked, authorized helper before any image code runs.
         policy = session_config(helper, app_id)
         session = state / (("session-" if policy["wayland"] else "x11-") + token)
@@ -247,14 +251,27 @@ def main():
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, cancelled)
     signal.signal(signal.SIGHUP, cancelled)
+    desktop = len(sys.argv) == 3 and sys.argv[2] == "--desktop"
     try:
-        if len(sys.argv) != 2:
-            raise ValueError("Usage: fba-gui.py <installed-app-id>")
-        return launch(sys.argv[1])
+        if len(sys.argv) != 2 and not desktop:
+            raise ValueError("Usage: fba-gui.py <installed-app-id> [--desktop]")
+        return launch(sys.argv[1], desktop=desktop)
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"fba run: {error}", file=sys.stderr)
+        if desktop and os.geteuid() != 0:
+            import gi
+            gi.require_version("Gtk", "3.0")
+            from gi.repository import Gtk
+            if Gtk.init_check()[0]:
+                dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.ERROR,
+                                           buttons=Gtk.ButtonsType.CLOSE,
+                                           text="Could not open the app")
+                dialog.format_secondary_text(
+                    f"{error}\nCheck that your desktop authorization agent is running.")
+                dialog.run()
+                dialog.destroy()
         return 1
 
 

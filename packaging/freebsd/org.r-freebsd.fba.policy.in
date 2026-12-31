@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "https://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>FBA Runtime</vendor>
+  <action id="org.r-freebsd.fba.launch">
+    <description>Open an installed FBA</description>
+    <message>Administrator authentication is required to open this app.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">@PREFIX@/libexec/fba-desktop-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">launch</annotate>
+  </action>
+  <action id="org.r-freebsd.fba.permission">
+    <description>Change an FBA permission for your account</description>
+    <message>Authenticate to change this app permission for your account.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">@PREFIX@/libexec/fba-desktop-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">permission</annotate>
+  </action>
+  <action id="org.r-freebsd.fba.uninstall">
+    <description>Uninstall an FBA for all users</description>
+    <message>Administrator authentication is required to uninstall this app.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">@PREFIX@/libexec/fba-desktop-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">uninstall</annotate>
+  </action>
+</policyconfig>
