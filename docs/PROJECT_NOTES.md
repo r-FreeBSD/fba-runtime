@@ -55,6 +55,15 @@ bundles, scoped permissions, app data, lifecycle, and desktop mediation.
 | Supported BSD desktops | Test FreeBSD desktop sessions and GhostBSD independently; other BSDs need separate backend work |
 | Release qualification | Repeat CI on the exact revision, broader app fixtures, fuzz/archive limits, recovery, independent security review, broader accessibility coverage and signed release provenance |
 
+## FreeBSD production release checklist
+
+The first production scope is trusted publishers on a declared FreeBSD release
+and architecture. Keep networking off by default and require existing
+administrator-provisioned PF policy for internet grants.
+
+Checked items are implemented slices. A release gate closes after the relevant
+native tests pass and the evidence is recorded for the advertised scope.
+
 ## Design constraints
 
 - Keep the existing C runtime; do not introduce a second implementation.

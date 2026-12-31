@@ -26,6 +26,12 @@ main(void)
 		return 9;
     struct rlimit core;
     if (getrlimit(RLIMIT_CORE, &core) == -1 || core.rlim_cur != 0) return 16;
+    struct rlimit files;
+    if (getrlimit(RLIMIT_NOFILE, &files) == -1 || files.rlim_max == RLIM_INFINITY ||
+        files.rlim_max > 4096 || files.rlim_cur > files.rlim_max) return 19;
+    files.rlim_cur = files.rlim_max + 1;
+    files.rlim_max = files.rlim_cur;
+    if (setrlimit(RLIMIT_NOFILE, &files) != -1 || errno != EPERM) return 20;
 #ifdef FBA_HOST_PID
     if (kill(FBA_HOST_PID, 0) != -1 || (errno != ESRCH && errno != EPERM)) return 17;
     if (ptrace(PT_ATTACH, FBA_HOST_PID, NULL, 0) != -1 || (errno != ESRCH && errno != EPERM)) return 18;

@@ -12,7 +12,8 @@ The app starts as the authenticated ordinary user inside a jail, never as root.
 Its image is root-owned and read-only in normal operation; persistent data has a
 separate per-user mount. The host's home, source tree, filesystem, display sockets,
 secret service, unrestricted buses and compositor controls are not mounted.
-Inherited extra descriptors are closed. Core dumps are disabled for the jailed
+Inherited extra descriptors are closed. Each jailed process and its descendants
+can open at most 4,096 descriptors per process, subject to lower inherited limits. Core dumps are disabled for the jailed
 app and desktop brokers. Same-UID host processes cannot be signaled or ptraced
 from the jail. Private device rules hide unapproved current and hotplug nodes.
 
