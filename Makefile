@@ -43,9 +43,7 @@ install: fba
 	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime
 	install -d $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime
 	install -d $(DESTDIR)$(PREFIX)/share/examples/fba-runtime
-	install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/FIREWALL-VALIDATION.md docs/LANGUAGE-VALIDATION.md docs/GETTING-STARTED.md docs/GITHUB-ACTION.md docs/INSTALL-VALIDATION.md docs/SAVE-AS.md docs/SAVE-AS-VALIDATION.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
-	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/images
-	install -m 0444 docs/images/README.md docs/images/hello-world.png docs/images/native-language-demo.png docs/images/save-as-dialog.png $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/images/
+	install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/GETTING-STARTED.md docs/GITHUB-ACTION.md docs/SAVE-AS.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
 	install -m 0444 examples/hello-ui/README.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/HELLO-UI.md
 	install -m 0444 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime/LICENSE
 	install -m 0444 packaging/freebsd/doas.conf.sample $(DESTDIR)$(PREFIX)/share/examples/fba-runtime/

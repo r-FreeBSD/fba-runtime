@@ -1,7 +1,7 @@
 # Build an FBA in your language
 
 These console samples show how to build, install and run an FBA on FreeBSD.
-For a first run with screenshots and an explanation of the output, use
+For a first run with an explanation of the output, use
 [Get started with FBA](../../docs/GETTING-STARTED.md).
 The existing [Rust/egui sample](../hello-ui/README.md) demonstrates a desktop UI.
 Each console recipe starts with **internet off, no host filesystem access and
@@ -9,7 +9,7 @@ no device access**. They use the same runtime and permission checks as the UI.
 
 | Language | Source and instructions | Build dependency |
 | --- | --- | --- |
-| Zig | [Hello Zig](../hello-zig/README.md) | `zig015` (tested 0.15.2) |
+| Zig | [Hello Zig](../hello-zig/README.md) | `zig015` |
 | Go | [Hello Go](../hello-go/README.md) | `go` |
 | Java | [Hello Java](../hello-java/README.md) | `openjdk21` |
 | Objective-C | [Hello Objective-C](../hello-objective-c/README.md) | `libobjc2`, base Clang |
@@ -81,5 +81,3 @@ change an already installed app's permission by themselves.
 See [tests/README.md](../../tests/README.md#language-samples) for opt-in disposable
 VM checks, including build/install/run, permission grant/revocation, rollback,
 persistence, cleanup, host-policy preservation and actual host egress denial.
-Native evidence and exact versions are recorded in
-[LANGUAGE-VALIDATION.md](../../docs/LANGUAGE-VALIDATION.md).

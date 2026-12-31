@@ -36,22 +36,22 @@ bundles, scoped permissions, app data, lifecycle, and desktop mediation.
 
 ## Acceptance and remaining work
 
-| Capability | Current evidence / release gate |
+| Capability | Capability and release gate |
 | --- | --- |
-| Local authenticated bundle lifecycle | Native VM tests: verify, install, update with publisher pinning, rollback, uninstall, retained state |
-| Host-safe default launch | Native VM: empty VNET, ordinary UID, restricted inherited descriptors, protected image; network off by default; internet-enabled launches require scoped host provisioning |
-| Narrow ordinary-user authorization | Native doas helper tested with a temporary test-only nopass policy, denial without policy, spoofed identity and extra-argument rejection |
-| Interrupted operations | Snapshot replacement, invalid update, concurrent-operation denial, SIGTERM teardown tested; add deterministic interruption injection and power-loss testing |
+| Local authenticated bundle lifecycle | Verify, install, update with publisher pinning, rollback, uninstall and retained state |
+| Host-safe default launch | Empty VNET, ordinary UID, restricted inherited descriptors, protected image; network off by default; internet-enabled launches require scoped host provisioning |
+| Narrow ordinary-user authorization | Native doas helper uses narrow launch authorization and rejects spoofed identity and extra arguments |
+| Interrupted operations | Snapshot replacement, invalid update, concurrent-operation denial, SIGTERM teardown implemented; add deterministic interruption injection and power-loss testing |
 | Package trust and distribution | Local public-key trust implemented; signed catalogs, HTTPS transport, freshness/rollback protection, key rotation/revocation and publisher namespace policy remain |
-| Build SDK and samples | Native compiler orchestration, ELF dependencies/notices and explicit runtime resource trees. Rust/egui UI plus documented Zig, Go, Java and Objective-C console recipes; see LANGUAGE-VALIDATION.md for native permission/policy qualification |
+| Build SDK and samples | Native compiler orchestration, ELF dependencies/notices and explicit runtime resource trees. Rust/egui UI plus documented Zig, Go, Java and Objective-C console recipes |
 | Managed runtimes | Define ABI/support policy, broaden IDs, share immutable runtime storage, handle dependencies and garbage collection |
-| Host networking | Deny-only PF child anchors and epairs; host default/ingress/egress denies authoritative under the strict NETWORK.md contract. Old quick/floating integrations refused. See FIREWALL-VALIDATION.md; IPv6, concurrent networks and broader host policies remain |
+| Host networking | Deny-only PF child anchors and epairs; host default/ingress/egress denies authoritative under the strict NETWORK.md contract. Old quick/floating integrations refused; IPv6, concurrent networks and broader host policies remain |
 | Per-user storage | Private persistent home implemented; add quotas, backup/export and explicit data removal; test app schema migrations and rollback compatibility |
 | Resource isolation | Add supported process/memory/CPU/storage limits and adversarial tests; shared kernel and same host UID remain part of the threat model |
-| Desktop launch and metadata | Ordinary-user isolated Wayland compositor implemented; legacy nested X11 retained. Native VM demo captured. .desktop/AppStream integration, icons and MIME handling remain |
-| Portals and session transport | Read-only file consent, create-only Save As, filtered notifications/AT-SPI and isolated Wayland implemented; see SAVE-AS-VALIDATION.md for current save evidence; full XDG portals, overwrite/URI, clipboard and PipeWire mediation remain |
-| Devices and media | Caller-accessible DRM/OSS/video nodes with directional audio permissions implemented; emulated playback/microphone denial tested. Physical GPU/camera/audio qualification and printing/input mediation remain |
-| Native host package | Native VM: ordinary-user build/package creation, root-owned package files, pkg install/use/delete; retain host package upgrade, policy preservation, supported-version matrix, and signed release provenance as gates |
+| Desktop launch and metadata | Ordinary-user isolated Wayland compositor implemented; legacy nested X11 retained. .desktop/AppStream integration, icons and MIME handling remain |
+| Portals and session transport | Read-only file consent, create-only Save As, filtered notifications/AT-SPI and isolated Wayland implemented; full XDG portals, overwrite/URI, clipboard and PipeWire mediation remain |
+| Devices and media | Caller-accessible DRM/OSS/video nodes with directional audio permissions implemented. Physical GPU/camera/audio qualification and printing/input mediation remain |
+| Native host package | Ordinary-user build/package creation, root-owned package files, pkg install/use/delete; retain host package upgrade, policy preservation, supported-version matrix, and signed release provenance as gates |
 | Supported BSD desktops | Test FreeBSD desktop sessions and GhostBSD independently; other BSDs need separate backend work |
 | Release qualification | Repeat CI on the exact revision, broader app fixtures, fuzz/archive limits, recovery, independent security review, broader accessibility coverage and signed release provenance |
 
