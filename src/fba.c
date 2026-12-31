@@ -52,6 +52,7 @@
 #define FBA_KEYS FBA_PREFIX "/etc/fba/keys"
 #define MAX_MANIFEST (64 * 1024)
 #define MAX_ENTRIES 100000
+#define MAX_APP_OPEN_FILES 4096
 #define MAX_ARCHIVE_BYTES (1024ULL * 1024ULL * 1024ULL)
 
 typedef struct {
@@ -802,11 +803,11 @@ extract_archive(int fd, const char *root)
 			goto done;
 		if (type == AE_IFREG) {
 			la_ssize_t n;
-			while ((n = archive_read_data(a, buffer, sizeof(buffer))) > 0) {
+			while (!interrupted && (n = archive_read_data(a, buffer, sizeof(buffer))) > 0) {
 				if (archive_write_data(disk, buffer, (size_t)n) != n)
 					goto done;
 			}
-			if (n < 0)
+			if (interrupted || n < 0)
 				goto done;
 		} else if (archive_read_data_skip(a) != ARCHIVE_OK) {
 			goto done;
@@ -814,8 +815,13 @@ extract_archive(int fd, const char *root)
 		if (archive_write_finish_entry(disk) < ARCHIVE_WARN)
 			goto done;
 	}
-	if (r == ARCHIVE_EOF)
-		ok = true;
+	if (r == ARCHIVE_EOF && !interrupted) {
+		if (archive_write_close(disk) != ARCHIVE_OK) {
+			fprintf(stderr, "Finalize extracted image: %s\n", archive_error_string(disk));
+			goto done;
+		}
+		ok = !interrupted;
+	}
 done:
 	if (!ok && a != NULL)
 		fprintf(stderr, "Safe extraction failed: %s\n", archive_error_string(a));
@@ -1431,6 +1437,19 @@ run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gi
 		struct rlimit core = { 0, 0 };
 		if (setrlimit(RLIMIT_CORE, &core) == -1) {
 			perror("disable sandbox core dumps");
+			_exit(EX_OSERR);
+		}
+		struct rlimit files;
+		if (getrlimit(RLIMIT_NOFILE, &files) == -1) {
+			perror("read sandbox file descriptor limit");
+			_exit(EX_OSERR);
+		}
+		if (files.rlim_max == RLIM_INFINITY || files.rlim_max > MAX_APP_OPEN_FILES)
+			files.rlim_max = MAX_APP_OPEN_FILES;
+		if (files.rlim_cur == RLIM_INFINITY || files.rlim_cur > files.rlim_max)
+			files.rlim_cur = files.rlim_max;
+		if (setrlimit(RLIMIT_NOFILE, &files) == -1) {
+			perror("limit sandbox file descriptors");
 			_exit(EX_OSERR);
 		}
 		char *argv[] = { (char *)m->command, NULL };
