@@ -44,19 +44,10 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) share/doc/fba-runtime/DESKTOP.md
 @(root,wheel,0444) share/doc/fba-runtime/SECURITY.md
 @(root,wheel,0444) share/doc/fba-runtime/BACKEND.md
-@(root,wheel,0444) share/doc/fba-runtime/FIREWALL-VALIDATION.md
-@(root,wheel,0444) share/doc/fba-runtime/LANGUAGE-VALIDATION.md
 @(root,wheel,0444) share/doc/fba-runtime/GETTING-STARTED.md
 @(root,wheel,0444) share/doc/fba-runtime/GITHUB-ACTION.md
-@(root,wheel,0444) share/doc/fba-runtime/INSTALL-VALIDATION.md
 @(root,wheel,0444) share/doc/fba-runtime/SAVE-AS.md
-@(root,wheel,0444) share/doc/fba-runtime/SAVE-AS-VALIDATION.md
 @(root,wheel,0444) share/doc/fba-runtime/IMAGE-GENERATION.md
-@(root,wheel,0444) share/doc/fba-runtime/IMAGE-GENERATION-VALIDATION.md
-@(root,wheel,0444) share/doc/fba-runtime/images/README.md
-@(root,wheel,0444) share/doc/fba-runtime/images/hello-world.png
-@(root,wheel,0444) share/doc/fba-runtime/images/native-language-demo.png
-@(root,wheel,0444) share/doc/fba-runtime/images/save-as-dialog.png
 @(root,wheel,0444) share/doc/fba-runtime/HELLO-UI.md
 @(root,wheel,0444) share/licenses/fba-runtime/LICENSE
 @(root,wheel,0444) share/examples/fba-runtime/doas.conf.sample
@@ -65,11 +56,5 @@ find examples -type d \( -name target -o -name dist -o -name build -o -name .zig
 while IFS= read -r source; do
     relative=${source#examples/}
     printf '@(root,wheel,0444) share/examples/fba-runtime/%s\n' "$relative" >> "$work/plist"
-done
-find docs/images/imagine-generation -type f | sort | while IFS= read -r source; do
-    printf '@(root,wheel,0444) share/doc/fba-runtime/%s\n' "${source#docs/}" >> "$work/plist"
-done
-find docs/evidence/image-generation -type f -name '*.json' | sort | while IFS= read -r source; do
-    printf '@(root,wheel,0444) share/doc/fba-runtime/%s\n' "${source#docs/}" >> "$work/plist"
 done
 pkg create -M "$work/manifest" -p "$work/plist" -r "$work/root" -o dist

@@ -82,3 +82,7 @@ Report evidence precisely: source review, tests, Linux build, FreeBSD build, Fre
 ## Handoff
 
 Summarize what changed, why, important design decisions, checks actually run, supported FreeBSD targets demonstrated, and remaining limitations. Never describe a feature or platform as supported beyond the evidence.
+
+## Keep engineering records private
+
+Keep test results, logs, qualification reports, review evidence and validation captures in an authorized private location. Do not commit or publish those records, or link them from public documentation, pull requests, releases or packages. Preserve test source, synthetic fixtures and user-facing instructions; report actual validation privately.

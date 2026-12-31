@@ -51,5 +51,4 @@ fba uninstall org.r-freebsd.HelloGo
 
 The launch counter remains in per-user app data. These unsigned examples are
 for development; use the [publisher signing workflow](../../docs/BUNDLES.md#publisher-signatures)
-for distribution. Native results and limitations are in
-[LANGUAGE-VALIDATION.md](../../docs/LANGUAGE-VALIDATION.md).
+for distribution.

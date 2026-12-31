@@ -7,11 +7,7 @@ disabled. Computation is CPU-only unless you separately grant **GPU** access.
 
 Follow [image setup and permissions](../../docs/IMAGE-GENERATION.md) for the
 required Oqelith daemon/worker, separately installed models, optional GPU recipe
-and failure handling. See [current native evidence](../../docs/IMAGE-GENERATION-VALIDATION.md).
-The earlier [gallery/export record](../../docs/IMAGINE-VALIDATION.md) remains
-available with its original calibration screenshots; those are not AI output.
-
-![Native Imagine FBA exporting a real Oqelith-generated PNG](../../docs/images/imagine-generation/imagine-saved.png)
+and failure handling.
 
 ## Prepare a clean source checkout
 
@@ -25,7 +21,7 @@ git am /path/to/fba-runtime/examples/imagine/imagine-fba.patch
 ```
 
 Keep sibling `tavru-style` and `Oqelith` source checkouts for the path dependencies.
-The qualification record lists the exact revisions. The app bundles only the MIT Oqelith client and protocol crates. The host
+The app bundles only the MIT Oqelith client and protocol crates. The host
 service must include `oqelith-image-policy.patch` against Oqelith `3f9dcbb`;
 apply it in a clean Oqelith checkout with `git apply`. Its inference daemon, worker
 and models stay outside the FBA.
@@ -35,7 +31,7 @@ of `fba.json` in this folder lets developers inspect the permission/library list
 the build uses the patched file under Imagine's `apps/desktop`.
 
 On **FreeBSD 15.1 amd64**, install FBA runtime/SDK 0.5.0 and native build tools.
-The checked build used Rust 1.98.1 and ports graphics libraries:
+Install the Rust toolchain and ports graphics libraries:
 
 ```sh
 # Administrator, build-host tools:
@@ -63,13 +59,10 @@ Cancel creates no file. An existing filename is refused and remains unchanged.
 The app receives no folder access. See [Save As](../../docs/SAVE-AS.md) for the
 portal's create-only, size, ACL and interrupted-save limits.
 
-![The host chooser names the requesting Imagine FBA](../../docs/images/imagine/imagine-save-dialog.png)
-
 ## Repeat the synthetic-image check
 
 Use a disposable test VM/account, with the runtime's root-owned data/UID parent
-already initialized by a first console sample. The recorded account was
-`fbatest`, UID 1001. **Before the first Imagine launch**, an administrator may
+already initialized by a first console sample. The following example assumes a disposable account named `fbatest` with UID 1001. **Before the first Imagine launch**, an administrator may
 create only its new, private test state/config directory. Refuse an existing
 Imagine data directory; do not replace a real gallery or change ownership of
 runtime-controlled parent directories.
@@ -105,6 +98,3 @@ The verifier checks PNG headers, identical bytes, ownership and mode 0600.
 The fixture tests check PNG decompression/checksums and refusal to replace data.
 For a real export, choose the actual source PNG in the private gallery instead
 of the synthetic filename above. Back up app data before any manual cleanup.
-
-The [native qualification record](../../docs/IMAGINE-VALIDATION.md) distinguishes
-unit tests, actual GUI checks, per-app permission revocation/rollback and limits.

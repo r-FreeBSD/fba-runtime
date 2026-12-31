@@ -33,8 +33,7 @@ states are required; incompatible policies fail closed without being rewritten.
 Runtime changes only its child anchor, new epair and states within its exclusively
 leased guest address, preserving unrelated host policy and states. See NETWORK.md
 for prerequisites and recovery; never flush the host firewall to recover FBA.
-The earlier 0.4.0 firewall-preservation claim is superseded by the confirmed
-floating-state bypass and the fix recorded in FIREWALL-VALIDATION.md.
+Unsupported quick-hook and floating-state configurations are refused; do not rely on older firewall-preservation claims.
 
 Desktop capabilities use a private Wayland compositor, filtered D-Bus/AT-SPI and
 explicit read-only opening and per-use Save As consent. Device grants preserve
@@ -91,8 +90,7 @@ there is no graphical permission-diff approval interface yet.
 - Host package upgrade/policy preservation matrix, crash/power-loss recovery,
   signed release provenance, repository freshness/key rotation and security updates.
 
-The recorded VM checks in DESKTOP-VALIDATION.md are regression evidence for this
-milestone. They do not replace these release gates or establish other BSD support.
+These release gates remain necessary; other BSDs require separate support work.
 
 ## Local image generation
 

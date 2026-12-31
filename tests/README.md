@@ -44,13 +44,11 @@ The runtime's normal SIGINT/SIGTERM/SIGHUP cleanup differs from abrupt process
 or VM death. A failed or forcibly killed test may need administrator recovery;
 inspect `jls -n` and `mount -p`, remove the owned test jail, and unmount app state
 before deleting any image directories. Do not blindly walk a mounted image.
-See [validation evidence](../docs/VALIDATION.md) for observed results.
 
 The opt-in SDK integration case compiles a C source file as `nobody` through
 `fba build`, checks the resulting FBA and loader, and verifies that a failed
 compile preserves the previous artifact. The Rust UI has a persistence unit
-test (`cargo test --locked` in `examples/hello-ui`) and a separately recorded
-native GUI demonstration; see [Hello World evidence](../docs/HELLO-UI-VALIDATION.md).
+test (`cargo test --locked` in `examples/hello-ui`) and separate native GUI checks.
 
 ## Internet and device checks
 
@@ -86,9 +84,7 @@ sample jail. It verifies allowed notifications, hidden secret service, denied
 name ownership/host accessibility tree/settings writes, hidden host files and
 compositor control, and absence of X11 transport. Build as an ordinary account;
 run the diagnostic with the jailed app's UID and actual environment. It must
-never be included in a distributed sample FBA. Its synthetic fixture paths are
-specific to the recorded test environment. See DESKTOP-VALIDATION.md for the
-manual consent, screen-reader, scaling and frontend-death checks.
+never be included in a distributed sample FBA. Use synthetic fixture paths and a disposable account for manual checks.
 
 Runtime dependencies for these desktop checks additionally include Sway,
 xdg-dbus-proxy, py312-pygobject and GTK3. Rust sample tests (`cargo test --locked`)
@@ -101,9 +97,7 @@ configuration and caller overrides, refuses stale sessions without deleting
 them, and refuses removal of an image mounted outside its installation path.
 The configuration-isolation test snapshots the existing host AppJail config
 and supplies a hostile caller prefix without editing that host config.
-Cleanup includes FBA-owned AppJail image mounts and ephemeral metadata. See
-[backend validation](../docs/BACKEND-VALIDATION.md) for coexistence, interrupted
-setup, firewall canaries, and the unchanged Wayland sample demonstration.
+Cleanup includes FBA-owned AppJail image mounts and ephemeral metadata.
 
 ## Authoritative host-policy regression
 
@@ -139,7 +133,6 @@ or private table. Host rules (normalizing only the owned FBA anchor body), live
 unrelated SSH state IDs, canary table, interfaces, forwarding, devfs rulesets and
 disk policy must remain unchanged. The marked baseline is restored in `finally`.
 Test traffic requires reachable `1.1.1.1:443` and a usable host IPv4 DNS resolver.
-See [firewall validation](../docs/FIREWALL-VALIDATION.md).
 
 ## Language samples
 
@@ -179,9 +172,7 @@ original/pre-NAT guest states must be gone after each network run.
 
 `make test` includes the language suite; it skips by default until explicitly
 enabled. The FreeBSD CI job installs the toolchains and enables offline language
-tests, leaving network policy provisioning opt-in. Recorded local native results
-are in [LANGUAGE-VALIDATION.md](../docs/LANGUAGE-VALIDATION.md); authored CI is not
-evidence of a hosted workflow run. Samples are console examples, not GUI/toolkit
+tests, leaving network policy provisioning opt-in. Authored CI alone does not establish a successful run. Samples are console examples, not GUI/toolkit
 qualification.
 
 ## Repeat installation and staging
@@ -209,9 +200,7 @@ including ordinary-user Go and Java builds. Do not run that VM setup mode on a
 workstation: it installs compiler packages and creates a dedicated build account.
 
 The example workflow `.github/workflows/package-fba.yml` uses the repository-root
-Action to package the Go sample and upload an unsigned artifact. Native helper
-results do not establish hosted wrapper success; see
-[installation/Action evidence](../docs/INSTALL-VALIDATION.md) for what was observed.
+Action to package the Go sample and upload an unsigned artifact. Native helper checks do not establish hosted wrapper success.
 
 ## Save As portal
 
@@ -232,7 +221,7 @@ consent bypass into the product. It requires no network/PF fixture.
 The Rust Hello World client's tests check that it sends no content before
 consent and waits for a successful save acknowledgement. Run them with
 `cargo test --locked --manifest-path examples/hello-ui/Cargo.toml`.
-See [Save As](../docs/SAVE-AS.md) and [native evidence](../docs/SAVE-AS-VALIDATION.md).
+See [Save As](../docs/SAVE-AS.md).
 
 ## Imagine export fixture
 
@@ -242,18 +231,10 @@ byte/ownership/mode checks. FreeBSD requires the matching Python SQLite extensio
 (`pkg install py312-sqlite3` on the checked Python 3.12 target). This is a test
 prerequisite; the Imagine FBA uses bundled SQLite and needs no Python SQLite
 module. See [the Imagine example](../examples/imagine/README.md) for native Cargo
-and real-chooser test steps and [qualification](../docs/IMAGINE-VALIDATION.md).
+and real-chooser test steps.
 
 ## Local image service
 
 `python3 tests/test_image_portal.py` checks the image-only broker policy. On
 FreeBSD it also exercises real Unix peer credentials with controlled service
-responses. See [image validation](../docs/IMAGE-GENERATION-VALIDATION.md) for
-real inference and GUI evidence; fixtures do not establish model execution.
-
-## Physical GPU qualification
-
-[The physical GPU procedure](../docs/PHYSICAL-GPU-TEST.md) defines hardware
-preconditions, independent rendering/inference evidence, per-app permission
-cases, screenshots and unchanged-firewall acceptance criteria. It has not yet
-been executed on an available FreeBSD physical GPU target.
+responses. Fixtures do not establish model execution.
