@@ -90,10 +90,3 @@ there is no graphical permission-diff approval interface yet.
   signed release provenance, repository freshness/key rotation and security updates.
 
 These release gates remain necessary; other BSDs require separate support work.
-
-## Local image generation
-
-The optional `desktop.image-generation` permission exposes a bounded image-only
-Oqelith broker, with CPU-only computation unless `gpu` is also granted. It never
-exposes the full host service socket or model folders. See
-[image permissions and limits](IMAGE-GENERATION.md).

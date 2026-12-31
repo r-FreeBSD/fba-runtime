@@ -47,7 +47,6 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) share/doc/fba-runtime/GETTING-STARTED.md
 @(root,wheel,0444) share/doc/fba-runtime/GITHUB-ACTION.md
 @(root,wheel,0444) share/doc/fba-runtime/SAVE-AS.md
-@(root,wheel,0444) share/doc/fba-runtime/IMAGE-GENERATION.md
 @(root,wheel,0444) share/doc/fba-runtime/HELLO-UI.md
 @(root,wheel,0444) share/licenses/fba-runtime/LICENSE
 @(root,wheel,0444) share/examples/fba-runtime/doas.conf.sample

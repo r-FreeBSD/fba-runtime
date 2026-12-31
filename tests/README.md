@@ -227,9 +227,3 @@ See [Save As](../docs/SAVE-AS.md).
 
 The export fixture tests require the SQLite extension that matches the test
 host's Python version. Install `py312-sqlite3` when using Python 3.12 on FreeBSD.
-
-## Local image service
-
-`python3 tests/test_image_portal.py` checks the image-only broker policy. On
-FreeBSD it also exercises real Unix peer credentials with controlled service
-responses. Fixtures do not establish model execution.
