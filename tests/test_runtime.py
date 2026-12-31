@@ -93,12 +93,12 @@ class RuntimeTests(unittest.TestCase):
         environment = dict(os.environ, FBA_TEST_LITERAL="expanded")
         self.assertIn("${FBA_TEST_LITERAL}", self.cli("info", self.bundle(), env=environment).stdout)
 
-    def test_snapshot_survives_source_replacement(self):
+    def test_snapshot_replacement_and_extraction_finalization(self):
         check = self.work / "snapshot-check"
         subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I/usr/local/include",
                         "-L/usr/local/lib", "-o", str(check), str(ROOT / "tests/snapshot.c"),
                         "-lucl", "-larchive", "-lcrypto", "-ljail"], check=True)
-        subprocess.run([str(check), str(self.bundle())], check=True, timeout=15)
+        subprocess.run([str(check), str(self.bundle()), str(self.work)], check=True, timeout=15)
 
     def test_gpu_permission_is_explicit_and_nodes_are_reserved(self):
         self.manifest["permissions"]["devices"] = ["gpu"]

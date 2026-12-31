@@ -55,6 +55,47 @@ bundles, scoped permissions, app data, lifecycle, and desktop mediation.
 | Supported BSD desktops | Test FreeBSD desktop sessions and GhostBSD independently; other BSDs need separate backend work |
 | Release qualification | Repeat CI on the exact revision, broader app fixtures, fuzz/archive limits, recovery, independent security review, broader accessibility coverage and signed release provenance |
 
+## FreeBSD production release checklist
+
+The first production scope is trusted publishers on a declared FreeBSD release
+and architecture. Keep networking off by default and require existing
+administrator-provisioned PF policy for internet grants.
+
+1. **P0 · Contain resource exhaustion.**
+   - [x] Cap each jailed process at 4,096 open descriptors while preserving lower
+     inherited limits. The hard limit also applies to descendants.
+   - [ ] Enforce aggregate process, memory and CPU budgets per jail and disk
+     budgets per app. Verify exhaustion and cleanup in one jail while a second
+     app and host workload remain responsive. Include host brokers in the review.
+2. **P0 · Recover safely from interruptions.**
+   - [x] Refuse to publish an extracted image when archive finalization fails,
+     and check for cancellation while copying file contents.
+   - [ ] Exercise interrupted install, update, rollback and privileged-helper
+     termination at each publication step. Test reboot and power-loss recovery.
+     Keep the selected revision, previous revision and app data usable, and
+     verify cleanup targets only resources owned by the affected app.
+3. **P0 · Qualify the security and firewall boundaries.**
+   - [ ] Independently review the privileged helper, archive handling, IPC,
+     device grants and desktop brokers. Fuzz malformed inputs in disposable
+     fixtures and close or document findings.
+   - [ ] Run concurrent network-off and internet-enabled apps against supported
+     PF policies. Compare host rules, unrelated states, forwarding and shared
+     AppJail configuration before and after success, denial and teardown.
+4. **P0 · Establish a supported release and update path.**
+   - [ ] Publish signed packages and an authenticated catalog with freshness,
+     publisher key rotation and revocation. Verify install, update, rollback
+     and recovery across supported host package and FreeBSD patch upgrades.
+     Document how runtime libraries and trust stores get security fixes.
+5. **P1 · Qualify advertised desktop and hardware features.**
+   - [ ] Validate native Wayland sessions, keyboard access and screen-reader
+     workflows. Qualify each advertised GPU, audio and camera class on real
+     hardware. Record Oqelith compute and window rendering separately.
+   - [ ] Provide desktop discovery, visible permission changes and the portal
+     coverage needed by the supported apps. Track broader BSDs separately.
+
+Checked items are implemented slices. A release gate closes after the relevant
+native tests pass and the evidence is recorded for the advertised scope.
+
 ## Design constraints
 
 - Keep the existing C runtime; do not introduce a second implementation.
