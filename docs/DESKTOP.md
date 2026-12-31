@@ -46,6 +46,10 @@ administrator authentication. Editing your own permissions uses your account.
 You can also open About from a terminal with `fba about org.r-freebsd.HelloUI`
 and the optional doas rules.
 
+FreeBSD process-visibility restrictions can prevent polkit from identifying
+the requesting account. In that configuration, About can display permissions
+and the authorized terminal commands provide access to changes.
+
 ![Example About window with internet access off and graphics acceleration on](screenshots/hello-world-about.png)
 
 The **Uninstall** button asks for confirmation and separate administrator
