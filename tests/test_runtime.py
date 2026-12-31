@@ -174,6 +174,18 @@ class RuntimeTests(unittest.TestCase):
         self.manifest["permissions"]["desktop"] = {"file-save": True}
         self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
 
+        def set_permission(key, value, *, authorized=True):
+            environment = dict(os.environ, DOAS_USER="nobody")
+            if not authorized:
+                environment.pop("DOAS_USER")
+            return subprocess.run(
+                ["/usr/local/libexec/fba-permissions-helper", self.id, key, value],
+                env=environment, capture_output=True, text=True, timeout=15)
+
+        def set_save(value):
+            result = set_permission("file-save", value)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
         def run_gui(enabled, number):
             token = secrets.token_hex(16)
             process = subprocess.Popen(["/usr/local/libexec/fba-run-helper", "--gui", token, self.id],
@@ -240,12 +252,26 @@ class RuntimeTests(unittest.TestCase):
                     shutil.rmtree(session)
 
         run_gui(True, 1)
+        self.assertNotEqual(set_permission("file-save", "off", authorized=False).returncode, 0)
+        undeclared = set_permission("network", "on")
+        self.assertNotEqual(undeclared.returncode, 0)
+        self.assertIn("does not grant", undeclared.stderr)
+        set_save("off")
+        run_gui(False, 2)
+        self.assertIn("file-save\ton", self.cli("app-permissions", self.id).stdout)
+        status = subprocess.run(
+            ["/usr/bin/su", "-m", "nobody", "-c", f"/usr/local/bin/fba app-permissions {self.id}"],
+            capture_output=True, text=True, timeout=15, check=True)
+        self.assertIn("file-save\toff", status.stdout)
+
         self.manifest["version"] = "2"
         self.manifest["permissions"]["desktop"]["file-save"] = False
         self.cli("update", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
-        run_gui(False, 2)
+        run_gui(False, 3)
         self.cli("rollback", self.id)
-        run_gui(True, 3)
+        run_gui(False, 4)
+        set_save("on")
+        run_gui(True, 5)
         self.cli("uninstall", self.id)
         after = [subprocess.check_output(command) for command in
                  (["mount", "-p"], ["jls", "-n"], ["ifconfig", "-l"], ["devfs", "rule", "showsets"],

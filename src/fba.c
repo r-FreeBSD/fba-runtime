@@ -25,6 +25,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,6 +127,8 @@ usage(void)
 	    "  fba install|update --allow-unsigned <bundle.fba> (development only)\n"
 	    "  fba rollback <app-id>\n"
 	    "  fba list\n"
+	    "  fba about <app-id> (desktop settings)\n"
+	    "  fba app-permissions <app-id>\n"
 	    "  fba run <app-id> (native doas authorization)\n"
 	    "  fba run --user <account> <app-id> (administrator)\n"
 	    "  fba uninstall <app-id>\n");
@@ -1519,6 +1522,7 @@ prepare_gui(const char *root, const char *state, const char *token, uid_t uid, c
 	return true;
 }
 
+#include "permissions.h"
 #include "access.h"
 #include "backend.h"
 
@@ -1552,6 +1556,12 @@ run_app(const char *id, const char *username, const char *gui_token)
 		fprintf(stderr, "App is not installed or its image is invalid\n");
 		return EX_NOINPUT;
 	}
+	uint32_t denied;
+	if (!read_permissions(appdir, pw->pw_uid, &denied)) {
+		fprintf(stderr, "App permission settings are invalid; refusing launch\n");
+		return EX_DATAERR;
+	}
+	restrict_permissions(&m, denied);
 	if (snprintf(jailname, sizeof(jailname), "fba_%s", id + strlen("org.r-freebsd.")) >=
 	    (int)sizeof(jailname))
 		return EX_USAGE;
@@ -1731,6 +1741,24 @@ main(int argc, char **argv)
 			return EX_OSERR;
 		execv(argv[1], &argv[1]);
 		perror("desktop service");
+		return EX_UNAVAILABLE;
+	}
+	if (strcmp(name, "fba-permissions-helper") == 0) {
+		const char *caller = getenv("DOAS_USER");
+		if (argc != 4 || getuid() != 0 || geteuid() != 0 || caller == NULL || *caller == '\0') {
+			fprintf(stderr, "Permission changes require native doas authorization\n");
+			return EX_NOPERM;
+		}
+		struct passwd *pw = getpwnam(caller);
+		return pw == NULL ? EX_NOUSER : set_app_permission(argv[1], argv[2], argv[3], pw->pw_uid);
+	}
+	if (argc == 3 && strcmp(argv[1], "app-permissions") == 0)
+		return print_app_permissions(argv[2]);
+	if (argc == 3 && strcmp(argv[1], "about") == 0) {
+		if (getuid() == 0 || getuid() != geteuid() || !valid_id(argv[2]))
+			return EX_NOPERM;
+		execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-about.py", argv[2], NULL);
+		perror("FBA About panel is unavailable");
 		return EX_UNAVAILABLE;
 	}
 	if (strcmp(name, "fba-run-helper") == 0) {
