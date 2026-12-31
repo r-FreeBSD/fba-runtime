@@ -163,7 +163,7 @@ class RuntimeTests(unittest.TestCase):
         disk_pf = Path("/etc/pf.conf").read_bytes() if Path("/etc/pf.conf").exists() else None
         self.manifest["permissions"]["devices"] = ["wayland"]
         self.manifest["permissions"]["desktop"] = {"file-save": True}
-        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()), umask=0o077)
         desktop = Path("/usr/local/share/applications") / f"fba-{self.id}.desktop"
         self.addCleanup(lambda: desktop.unlink(missing_ok=True) if desktop.is_symlink() else None)
         self.assertEqual(desktop.readlink(), appdir / "launcher.desktop")
@@ -199,7 +199,7 @@ class RuntimeTests(unittest.TestCase):
             token = secrets.token_hex(16)
             process = subprocess.Popen(["/usr/local/libexec/fba-run-helper", "--gui", token, self.id],
                                        env=dict(os.environ, DOAS_USER="nobody"),
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, umask=0o077)
             broker = None
             sockets = []
             session = state / ("session-" + token)

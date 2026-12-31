@@ -739,6 +739,18 @@ print_info(const Manifest *m, const char *bundle)
 }
 
 static bool
+create_directory(const char *path, mode_t mode)
+{
+	/* Authorization tools may mask out traversal of new runtime directories. */
+	mode_t previous = umask(0);
+	int result = mkdir(path, mode);
+	int saved_errno = errno;
+	umask(previous);
+	errno = saved_errno;
+	return result == 0;
+}
+
+static bool
 ensure_directory(const char *path, mode_t mode)
 {
 	struct stat st;
@@ -750,7 +762,7 @@ ensure_directory(const char *path, mode_t mode)
 		}
 		return true;
 	}
-	if (errno != ENOENT || mkdir(path, mode) == -1) {
+	if (errno != ENOENT || !create_directory(path, mode)) {
 		perror(path);
 		return false;
 	}
@@ -1150,7 +1162,7 @@ prepare_state(const char *id, const struct passwd *pw, const char *root,
 	    snprintf(target, PATH_MAX, "%s/.fba-state", root) >= PATH_MAX)
 		return false;
 	if (lstat(source, &st) == -1) {
-		if (errno != ENOENT || mkdir(source, 0700) == -1 ||
+		if (errno != ENOENT || !create_directory(source, 0700) ||
 		    chown(source, pw->pw_uid, pw->pw_gid) == -1)
 			return false;
 	}
@@ -1220,7 +1232,7 @@ install_bundle(const char *filename, const char *publisher, const char *signatur
 		goto done;
 	}
 	if (snprintf(root, sizeof(root), "%s/root", staging) >= (int)sizeof(root) ||
-	    mkdir(root, 0755) == -1 || !extract_archive(bundlefd, root) ||
+	    !create_directory(root, 0755) || !extract_archive(bundlefd, root) ||
 	    !validate_extracted(root, &m) || !write_publisher(staging, publisher)) {
 		nftw(staging, remove_entry, 32, FTW_DEPTH | FTW_PHYS | FTW_MOUNT);
 		goto done;
