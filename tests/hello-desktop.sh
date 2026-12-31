@@ -100,7 +100,7 @@ def activate(node, name):
     return False
 
 while True:
-    for action in ("about", "launch", "toggle", "remove", "confirm"):
+    for action in ("about", "launch", "toggle", "remove"):
         command = Path.home() / action
         if not command.exists():
             continue
@@ -113,7 +113,7 @@ while True:
                 entry.launch([], None)
         else:
             nodes = Atspi.get_desktop(0)
-            target = {"toggle": "Internet access", "remove": "Uninstall…", "confirm": "Uninstall"}[action]
+            target = {"toggle": "Internet access", "remove": "Uninstall…"}[action]
             if not activate(nodes, target):
                 continue
         command.unlink()
@@ -185,8 +185,11 @@ wait_for sh -c '! jls -j fba_HelloUI >/dev/null 2>&1'
 
 open_menu remove
 wait_for test ! -e "$work/home/remove"
-open_menu confirm
-wait_for test ! -e "$work/home/confirm"
+confirm=$(wait_for window --name '^Confirm uninstall$')
+size=$(xdotool getwindowgeometry --shell "$confirm")
+width=$(printf '%s\n' "$size" | awk -F= '$1=="WIDTH" {print $2}')
+height=$(printf '%s\n' "$size" | awk -F= '$1=="HEIGHT" {print $2}')
+xdotool mousemove --window "$confirm" "$((width * 3 / 4))" "$((height - 24))" click 1
 authenticate
 wait_for test ! -L "$entry"
 test ! -e "/var/db/fba/apps/$id"

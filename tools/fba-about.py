@@ -173,7 +173,7 @@ def main(app_id, desktop=False):
         control.connect("state-set", toggle, key)
 
     def confirm(_button):
-        dialog = Gtk.MessageDialog(transient_for=window, modal=True,
+        dialog = Gtk.MessageDialog(title="Confirm uninstall", transient_for=window, modal=True,
                                    message_type=Gtk.MessageType.WARNING,
                                    buttons=Gtk.ButtonsType.CANCEL,
                                    text=f"Uninstall {name}?")
