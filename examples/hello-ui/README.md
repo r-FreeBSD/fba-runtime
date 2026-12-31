@@ -160,7 +160,7 @@ The sample illustrates desktop permissions, per-user state and isolated Wayland.
 These file choosers are FBA-specific brokers, not the full XDG portal suite.
 Physical GPU acceleration/camera capture, a native host Wayland session, broader
 assistive technology coverage and production sandbox security remain unqualified.
-See the [security model and release gates](../../docs/SECURITY.md).
+See the [security model](../../docs/SECURITY.md).
 Linux, GhostBSD, NetBSD and OpenBSD are not established by this FreeBSD demo.
 
 ## Export a greeting with Save As
