@@ -16,7 +16,7 @@ import tempfile
 import time
 
 PREFIX = Path(__file__).resolve().parent.parent
-STOP_SECONDS = 20  # The helper gives the app 5 seconds, then removes its jail.
+STOP_SECONDS = 30  # The helper gives the app 5 seconds, then removes its jail.
 
 
 def stop(process):

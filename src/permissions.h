@@ -51,9 +51,8 @@ read_permissions(const char *appdir, uid_t uid, uint32_t *denied)
 	if (strspn(data, "0123456789abcdef") != 8)
 		return false;
 	unsigned long value = strtoul(data, NULL, 16);
-	if (value >= (1UL << APP_PERMISSION_COUNT))
-		return false;
-	*denied = (uint32_t)value;
+	/* A denied permission that no longer exists has nothing left to deny. */
+	*denied = (uint32_t)(value & ((1UL << APP_PERMISSION_COUNT) - 1));
 	return true;
 }
 
@@ -128,7 +127,7 @@ set_app_permission(const char *id, const char *key, const char *state, uid_t uid
 	if (uid == 0 || i == APP_PERMISSION_COUNT ||
 	    (strcmp(state, "on") != 0 && strcmp(state, "off") != 0))
 		return EX_USAGE;
-	int lock = lock_database();
+	int lock = lock_installed_app(id);
 	if (lock == -1)
 		return EX_TEMPFAIL;
 	int result = EX_NOINPUT;

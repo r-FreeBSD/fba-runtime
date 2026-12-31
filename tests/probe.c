@@ -17,6 +17,12 @@
 int
 main(void)
 {
+#ifdef FBA_TEST_GRACEFUL
+	sigset_t stop;
+	sigemptyset(&stop);
+	sigaddset(&stop, SIGTERM);
+	sigprocmask(SIG_BLOCK, &stop, NULL);
+#endif
 	int jailed = 0;
 	size_t len = sizeof(jailed);
 	if (getuid() == 0 || geteuid() == 0 ||
@@ -120,6 +126,16 @@ main(void)
 	printf("uid=%u jailed=1 descriptors=clean image=protected network=isolated state=%u gpu=%s\n",
 	    (unsigned)getuid(), counter + 1, gpu);
 	fflush(stdout);
+#ifdef FBA_TEST_GRACEFUL
+	/* The parent test waits for the line above, then asks this app to stop. */
+	int received;
+	if (sigwait(&stop, &received) != 0 || received != SIGTERM ||
+	    snprintf(state, sizeof(state), "%s/stopped", home) >= (int)sizeof(state))
+		return 22;
+	file = fopen(state, "w");
+	if (file == NULL || fputs("saved\n", file) == EOF || fclose(file) != 0)
+		return 23;
+#endif
 #ifdef FBA_TEST_SLEEP
 	signal(SIGINT, SIG_IGN);
 	signal(SIGTERM, SIG_IGN);

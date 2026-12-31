@@ -1,9 +1,13 @@
 /* Privileged host operations; no executable from an app image is run here. */
-#define FBA_GUEST "10.253.0.2"
-#define FBA_GATEWAY "10.253.0.1"
+#define FBA_SUBNET 0x0afd0000U /* 10.253.0.0/24, one /30 for each running online app */
+#define FBA_SUBNET_MASK 0xffffff00U
+#define FBA_LEASES 64
+#define MAX_PF_OUTPUT (8U * 1024 * 1024)
 
 typedef struct {
 	char host[IFNAMSIZ], guest[IFNAMSIZ], anchor[160], label[160], dns[INET_ADDRSTRLEN];
+	char gateway[INET_ADDRSTRLEN], guest_address[INET_ADDRSTRLEN];
+	int lease, lease_lock;
 	bool rules;
 } AppNetwork;
 
@@ -34,6 +38,30 @@ capture_command(char *const argv[], char *out, size_t size)
 		out[n] = '\0';
 	fclose(file);
 	return ok;
+}
+
+static void
+network_addresses(AppNetwork *net, int lease)
+{
+	struct in_addr gateway = { htonl(FBA_SUBNET + 4U * (unsigned)lease + 1) };
+	struct in_addr guest = { htonl(FBA_SUBNET + 4U * (unsigned)lease + 2) };
+	inet_ntop(AF_INET, &gateway, net->gateway, sizeof(net->gateway));
+	inet_ntop(AF_INET, &guest, net->guest_address, sizeof(net->guest_address));
+	net->lease = lease;
+}
+
+/* The lock is held while the app runs, so its addresses belong to one app. */
+static bool
+network_lease(AppNetwork *net, int lease)
+{
+	char name[32];
+	snprintf(name, sizeof(name), "network-%d", lease);
+	int fd = open_lock(name, LOCK_EX | LOCK_NB);
+	if (fd == -1)
+		return false;
+	net->lease_lock = fd;
+	network_addresses(net, lease);
+	return true;
 }
 
 /* Inspect canonical pfctl output, never edit or reinterpret the host policy. */
@@ -77,102 +105,163 @@ host_filter_compatible(char *rules)
 }
 
 static bool
-reserved_state_exists(const char *states)
+reserved_state_exists(const char *states, const char *guest)
 {
 	const char *p = states;
-	while ((p = strstr(p, FBA_GUEST)) != NULL) {
-		char end = p[strlen(FBA_GUEST)];
+	while ((p = strstr(p, guest)) != NULL) {
+		char end = p[strlen(guest)];
 		if ((p == states || (!isdigit((unsigned char)p[-1]) && p[-1] != '.')) &&
 			!isdigit((unsigned char)end) && end != '.') return true;
-		p += strlen(FBA_GUEST);
+		p += strlen(guest);
 	}
 	return false;
 }
 
 static bool
-host_policy_compatible(void)
+host_policy_compatible(char *output)
 {
-	char output[65536];
 	char *filter[] = { "/sbin/pfctl", "-a", "*", "-sr", NULL };
 	char *nat[] = { "/sbin/pfctl", "-a", "*", "-sn", NULL };
-	char *states[] = { "/sbin/pfctl", "-ss", NULL };
-	if (!capture_command(filter, output, sizeof(output)) || !host_filter_compatible(output) ||
-		!capture_command(nat, output, sizeof(output)) || strstr(output, " pass ") ||
-		!capture_command(states, output, sizeof(output)) || reserved_state_exists(output)) {
-		fprintf(stderr, "Host PF policy requires default deny, the non-quick fba/* hook before passes, interface-bound states, no user/group or translation-pass rules, and no stale FBA states; see NETWORK.md\n");
+	bool read = capture_command(nat, output, MAX_PF_OUTPUT);
+	bool compatible = read && strstr(output, " pass ") == NULL;
+	read = read && capture_command(filter, output, MAX_PF_OUTPUT);
+	if (!read) {
+		fprintf(stderr, "Could not read the host PF policy\n");
+		return false;
+	}
+	if (!compatible || !host_filter_compatible(output)) {
+		fprintf(stderr, "Host PF policy requires default deny, the non-quick fba/* hook before passes, interface-bound states, no user/group or translation-pass rules; see NETWORK.md\n");
 		return false;
 	}
 	return true;
 }
 
-static bool
-network_preflight(AppNetwork *net, const char *jailname)
+/* Return 1 if the app's anchor holds anything, 0 if not, or -1 if PF cannot say. */
+static int
+anchor_occupied(const char *jailname)
 {
-	char output[65536];
+	char output[65536], anchor[160], *save;
+	snprintf(anchor, sizeof(anchor), "fba/%s", jailname);
+	char *children[] = { "/sbin/pfctl", "-a", "fba", "-s", "Anchors", NULL };
+	if (!capture_command(children, output, sizeof(output)))
+		return -1;
+	bool present = false;
+	for (char *line = strtok_r(output, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+		while (isspace((unsigned char)*line))
+			line++;
+		if (!strcmp(line, jailname) || !strcmp(line, anchor))
+			present = true;
+	}
+	if (!present)
+		return 0;
+	char *existing[] = { "/sbin/pfctl", "-a", anchor, "-sr", NULL };
+	char *existing_nat[] = { "/sbin/pfctl", "-a", anchor, "-sn", NULL };
+	char *existing_tables[] = { "/sbin/pfctl", "-a", anchor, "-sTables", NULL };
+	return !capture_command(existing, output, sizeof(output)) || output[0] ||
+	    !capture_command(existing_nat, output, sizeof(output)) || output[0] ||
+	    !capture_command(existing_tables, output, sizeof(output)) || output[0];
+}
+
+/* Leave a conflicting address alone: it may belong to the host or a crashed app. */
+static bool
+address_available(const AppNetwork *net, const struct ifaddrs *addresses, const char *states)
+{
+	char output[4096];
+	uint32_t guest = FBA_SUBNET + 4U * (unsigned)net->lease + 2;
+	if (reserved_state_exists(states, net->guest_address))
+		return false;
+	for (const struct ifaddrs *a = addresses; a; a = a->ifa_next) {
+		if (a->ifa_addr && a->ifa_addr->sa_family == AF_INET) {
+			uint32_t ip = ntohl(((struct sockaddr_in *)a->ifa_addr)->sin_addr.s_addr);
+			uint32_t mask = a->ifa_netmask ? ntohl(((struct sockaddr_in *)a->ifa_netmask)->sin_addr.s_addr) : UINT32_MAX;
+			if ((ip & mask) == (guest & mask))
+				return false;
+		}
+	}
+	char *route[] = { "/sbin/route", "-n", "get", (char *)net->guest_address, NULL };
+	return capture_command(route, output, sizeof(output)) &&
+	    strstr(output, "destination: 0.0.0.0\n") != NULL;
+}
+
+static bool
+choose_address(AppNetwork *net, char *output)
+{
+	char *states[] = { "/sbin/pfctl", "-ss", NULL };
+	struct ifaddrs *addresses;
+	if (!capture_command(states, output, MAX_PF_OUTPUT)) {
+		fprintf(stderr, "Could not read the host PF states\n");
+		return false;
+	}
+	if (getifaddrs(&addresses) == -1)
+		return false;
+	bool found = false;
+	for (int i = 0; i < FBA_LEASES && !found; i++) {
+		if (!network_lease(net, i))
+			continue;
+		found = address_available(net, addresses, output);
+		if (!found) {
+			close(net->lease_lock);
+			net->lease_lock = 0;
+		}
+	}
+	freeifaddrs(addresses);
+	if (!found)
+		fprintf(stderr, "No free app address. Reserve 10.253.0.0/24 for FBA, with no other interfaces, routes or stale states, or close another online app (limit %d)\n", FBA_LEASES);
+	return found;
+}
+
+static bool
+inspect_network(AppNetwork *net, const char *jailname, char *output)
+{
 	int forwarding = 0;
 	size_t len = sizeof(forwarding);
 	char *status[] = { "/sbin/pfctl", "-s", "info", NULL };
 	char *filter[] = { "/sbin/pfctl", "-sr", NULL };
 	char *nat[] = { "/sbin/pfctl", "-sn", NULL };
 	if (sysctlbyname("net.inet.ip.forwarding", &forwarding, &len, NULL, 0) == -1 ||
-	    forwarding != 1 || !capture_command(status, output, sizeof(output)) ||
+	    forwarding != 1 || !capture_command(status, output, MAX_PF_OUTPUT) ||
 	    strncmp(output, "Status: Enabled", 15) != 0 ||
-	    !capture_command(filter, output, sizeof(output)) ||
+	    !capture_command(filter, output, MAX_PF_OUTPUT) ||
 	    strstr(output, "anchor \"fba/*\" all\n") == NULL ||
-	    !capture_command(nat, output, sizeof(output)) ||
+	    !capture_command(nat, output, MAX_PF_OUTPUT) ||
 	    strstr(output, "nat-anchor \"fba/*\" all\n") == NULL) {
 		fprintf(stderr, "Internet permission requires enabled PF, forwarding, and administrator-installed fba/* hooks; see NETWORK.md\n");
 		return false;
 	}
+	int occupied = anchor_occupied(jailname);
+	if (occupied == 1)
+		fprintf(stderr, "An FBA network anchor is already occupied; administrator recovery required\n");
+	else if (occupied == -1)
+		fprintf(stderr, "Could not read the FBA network anchors\n");
+	return occupied == 0 && host_policy_compatible(output) && choose_address(net, output);
+}
+
+/*
+ * PF has one global rule-loading ticket, and listing anchors fails if one goes
+ * away meanwhile. FBA processes therefore take turns; the lock is brief.
+ */
+static int
+lock_pf(void)
+{
+	return open_lock("pf", LOCK_EX);
+}
+
+static bool
+network_preflight(AppNetwork *net, const char *jailname)
+{
 	snprintf(net->anchor, sizeof(net->anchor), "fba/%s", jailname);
 	/* Unpredictable tags classify only this run's traffic. */
 	unsigned long long nonce[2];
 	arc4random_buf(nonce, sizeof(nonce));
 	snprintf(net->label, sizeof(net->label), "fba_%016llx%016llx", nonce[0], nonce[1]);
-	char *children[] = { "/sbin/pfctl", "-a", "fba", "-s", "Anchors", NULL };
-	if (!capture_command(children, output, sizeof(output)))
+	char *output = malloc(MAX_PF_OUTPUT);
+	int lock = lock_pf();
+	bool ok = output != NULL && lock != -1 && inspect_network(net, jailname, output);
+	if (lock != -1)
+		close(lock);
+	free(output);
+	if (!ok)
 		return false;
-	bool present = false;
-	char *save;
-	for (char *line = strtok_r(output, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-		while (isspace((unsigned char)*line))
-			line++;
-		if (!strcmp(line, jailname) || !strcmp(line, net->anchor))
-			present = true;
-	}
-	char *existing[] = { "/sbin/pfctl", "-a", net->anchor, "-sr", NULL };
-	char *existing_nat[] = { "/sbin/pfctl", "-a", net->anchor, "-sn", NULL };
-	char *existing_tables[] = { "/sbin/pfctl", "-a", net->anchor, "-sTables", NULL };
-	if (present && (!capture_command(existing, output, sizeof(output)) || output[0] ||
-		!capture_command(existing_nat, output, sizeof(output)) || output[0] ||
-		!capture_command(existing_tables, output, sizeof(output)) || output[0])) {
-		fprintf(stderr, "An FBA network anchor is already occupied; administrator recovery required\n");
-		return false;
-	}
-	if (!host_policy_compatible()) return false;
-	char *reserved_route[] = { "/sbin/route", "-n", "get", FBA_GUEST, NULL };
-	if (!capture_command(reserved_route, output, sizeof(output)) ||
-		strstr(output, "destination: 0.0.0.0\n") == NULL) {
-		fprintf(stderr, "Reserve 10.253.0.0/30 for FBA; an existing route overlaps it\n");
-		return false;
-	}
-	struct ifaddrs *addresses;
-	if (getifaddrs(&addresses) == -1)
-		return false;
-	bool collision = false;
-	for (struct ifaddrs *a = addresses; a; a = a->ifa_next) {
-		if (a->ifa_addr && a->ifa_addr->sa_family == AF_INET) {
-			uint32_t ip = ntohl(((struct sockaddr_in *)a->ifa_addr)->sin_addr.s_addr);
-			uint32_t mask = a->ifa_netmask ? ntohl(((struct sockaddr_in *)a->ifa_netmask)->sin_addr.s_addr) : UINT32_MAX;
-			if ((ip & mask) == (0x0afd0002U & mask))
-				collision = true;
-		}
-	}
-	freeifaddrs(addresses);
-	if (collision) {
-		fprintf(stderr, "The dedicated FBA subnet 10.253.0.0/30 overlaps a host interface\n");
-		return false;
-	}
 	FILE *resolver = fopen("/etc/resolv.conf", "r");
 	if (resolver == NULL)
 		return false;
@@ -183,7 +272,7 @@ network_preflight(AppNetwork *net, const char *jailname)
 			continue;
 		uint32_t host = ntohl(ip.s_addr);
 		if ((host >> 24) == 127 || host == 0 || host >= 0xe0000000U ||
-		    (host & 0xfffffffcU) == 0x0afd0000U)
+		    (host & FBA_SUBNET_MASK) == FBA_SUBNET)
 			continue;
 		inet_ntop(AF_INET, &ip, net->dns, sizeof(net->dns));
 		break;
@@ -197,7 +286,7 @@ network_preflight(AppNetwork *net, const char *jailname)
 }
 
 static bool
-network_start(AppNetwork *net, const char *root)
+network_start(AppNetwork *net, const char *root, const char *jailname)
 {
 	char output[4096], external[IFNAMSIZ] = "";
 	char *route[] = { "/sbin/route", "-n", "get", "default", NULL };
@@ -226,6 +315,12 @@ network_start(AppNetwork *net, const char *root)
 	strlcpy(output, net->host, sizeof(output));
 	strlcpy(net->guest, output, sizeof(net->guest));
 	net->guest[strlen(net->guest) - 1] = 'b';
+	/* Recovery finds this run's interface by its description; names are reused. */
+	char marker[160];
+	snprintf(marker, sizeof(marker), "fba:%s", jailname);
+	char *describe[] = { "/sbin/ifconfig", net->host, "description", marker, NULL };
+	if (run_command(describe[0], describe, NULL) != 0)
+		return false;
 
 	char *interfaces[] = { "/sbin/pfctl", "-i", net->host, "-s", "Interfaces", "-v", NULL };
 	if (!capture_command(interfaces, output, sizeof(output)) ||
@@ -247,24 +342,30 @@ network_start(AppNetwork *net, const char *root)
 	/* Match tags classify permissions; only the host's rules may pass/create states. */
 	fprintf(rules,
 	    "table <fba_private> const { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/3 }\n"
-	    "nat on %s inet from " FBA_GUEST " to any -> (%s)\n"
-	    "match in on %s inet proto { tcp udp } from " FBA_GUEST " to ! <fba_private> tag %s\n"
+	    "nat on %s inet from %s to any -> (%s)\n"
+	    "match in on %s inet proto { tcp udp } from %s to ! <fba_private> tag %s\n"
 	    "match in on %s to self tag %s_deny\n"
-	    "match in on %s inet proto { tcp udp } from " FBA_GUEST " to %s port 53 tag %s\n"
+	    "match in on %s inet proto { tcp udp } from %s to %s port 53 tag %s\n"
 	    "block drop in quick on %s all ! tagged %s\n"
 	    "block drop out quick on %s all\n",
-	    external, external, net->host, net->label, net->host, net->label,
-	    net->host, net->dns, net->label, net->host, net->label, net->host);
+	    external, net->guest_address, external, net->host, net->guest_address, net->label,
+	    net->host, net->label, net->host, net->guest_address, net->dns, net->label,
+	    net->host, net->label, net->host);
 	bool written = !ferror(rules);
 	if (fclose(rules) != 0)
 		written = false;
 	char *load[] = { "/sbin/pfctl", "-a", net->anchor, "-f", rules_path, NULL };
 	net->rules = true;
-	bool loaded = written && run_command(load[0], load, NULL) == 0;
+	int lock = lock_pf();
+	bool loaded = written && lock != -1 && run_command(load[0], load, NULL) == 0;
+	if (lock != -1)
+		close(lock);
 	unlink(rules_path);
 	if (!loaded)
 		return false;
-	char *configure[] = { "/sbin/ifconfig", net->host, "inet", FBA_GATEWAY "/30", "up", NULL };
+	char gateway[INET_ADDRSTRLEN + 3];
+	snprintf(gateway, sizeof(gateway), "%s/30", net->gateway);
+	char *configure[] = { "/sbin/ifconfig", net->host, "inet", gateway, "up", NULL };
 	if (run_command(configure[0], configure, NULL) != 0)
 		return false;
 	char etc[PATH_MAX], path[PATH_MAX];
@@ -312,7 +413,7 @@ network_in_jail(int jid, const AppNetwork *net)
 		if (jail_attach(jid) == -1)
 			_exit(1);
 		int fd = socket(AF_INET, SOCK_DGRAM, 0);
-		if (fd == -1 || !interface_address(fd, net->guest, FBA_GUEST, "255.255.255.252") ||
+		if (fd == -1 || !interface_address(fd, net->guest, net->guest_address, "255.255.255.252") ||
 		    !interface_address(fd, "lo0", "127.0.0.1", "255.0.0.0"))
 			_exit(2);
 		close(fd);
@@ -332,7 +433,7 @@ network_in_jail(int jid, const AppNetwork *net)
 		request.header.rtm_pid = getpid();
 		request.destination.sin_len = request.gateway.sin_len = request.mask.sin_len = sizeof(struct sockaddr_in);
 		request.destination.sin_family = request.gateway.sin_family = request.mask.sin_family = AF_INET;
-		inet_pton(AF_INET, FBA_GATEWAY, &request.gateway.sin_addr);
+		inet_pton(AF_INET, net->gateway, &request.gateway.sin_addr);
 		if (write(fd, &request, sizeof(request)) != sizeof(request))
 			_exit(4);
 		struct pollfd pollfd = { .fd = fd, .events = POLLIN };
@@ -346,32 +447,48 @@ network_in_jail(int jid, const AppNetwork *net)
 	return pid > 0 && wait_child(pid) == 0;
 }
 
+/* Caller holds the PF lock. Every step runs even if an earlier one fails. */
+static bool
+flush_network(const AppNetwork *net)
+{
+	char *guest = (char *)net->guest_address, *anchor = (char *)net->anchor;
+	/* The address is exclusively leased to this run; preflight refuses pre-existing states. */
+	char *commands[][6] = {
+		{ "/sbin/pfctl", "-k", guest, NULL },
+		{ "/sbin/pfctl", "-k", "0.0.0.0/0", "-k", guest, NULL },
+		{ "/sbin/pfctl", "-k", "nat", "-k", guest, NULL },
+		{ "/sbin/pfctl", "-a", anchor, "-F", "rules", NULL },
+		{ "/sbin/pfctl", "-a", anchor, "-F", "nat", NULL },
+		{ "/sbin/pfctl", "-a", anchor, "-F", "Tables", NULL },
+	};
+	bool ok = true;
+	for (size_t i = net->lease_lock > 0 ? 0 : 3; i < sizeof(commands) / sizeof(commands[0]); i++)
+		if (run_command(commands[i][0], commands[i], NULL) != 0)
+			ok = false;
+	return ok;
+}
+
+static bool
+destroy_interface(const char *name)
+{
+	char *destroy[] = { "/sbin/ifconfig", (char *)name, "destroy", NULL };
+	return run_command(destroy[0], destroy, NULL) == 0;
+}
+
 static bool
 network_stop(AppNetwork *net)
 {
-	bool ok = true;
-	if (net->host[0]) {
-		char *destroy[] = { "/sbin/ifconfig", net->host, "destroy", NULL };
-		ok = run_command(destroy[0], destroy, NULL) == 0;
-	}
+	bool ok = !net->host[0] || destroy_interface(net->host);
 	if (net->rules) {
-		/* The subnet is exclusively leased to this run; preflight refuses pre-existing states. */
-		char *kill[] = { "/sbin/pfctl", "-k", FBA_GUEST, NULL };
-		char *reply[] = { "/sbin/pfctl", "-k", "0.0.0.0/0", "-k", FBA_GUEST, NULL };
-		char *translated[] = { "/sbin/pfctl", "-k", "nat", "-k", FBA_GUEST, NULL };
-		char *filter[] = { "/sbin/pfctl", "-a", net->anchor, "-F", "rules", NULL };
-		char *nat[] = { "/sbin/pfctl", "-a", net->anchor, "-F", "nat", NULL };
-		char *tables[] = { "/sbin/pfctl", "-a", net->anchor, "-F", "Tables", NULL };
-		if (run_command(kill[0], kill, NULL) != 0) ok = false;
-		if (run_command(reply[0], reply, NULL) != 0) ok = false;
-		if (run_command(translated[0], translated, NULL) != 0) ok = false;
-		if (run_command(filter[0], filter, NULL) != 0)
+		int lock = lock_pf();
+		if (lock == -1 || !flush_network(net))
 			ok = false;
-		if (run_command(nat[0], nat, NULL) != 0)
-			ok = false;
-		if (run_command(tables[0], tables, NULL) != 0)
-			ok = false;
+		if (lock != -1)
+			close(lock);
 	}
+	if (net->lease_lock > 0)
+		close(net->lease_lock);
+	*net = (AppNetwork){ 0 };
 	return ok;
 }
 
@@ -469,6 +586,9 @@ prepare_devices(const char *directory, const Manifest *m, const char *username, 
 	char ruleset[16], char audio_device[64], char camera_device[64])
 {
 	char output[65536];
+	/* Choosing a free ruleset and claiming it with its first rule must not interleave. */
+	int lock = open_lock("devfs", LOCK_EX);
+	if (lock == -1) return -1;
 	char *sets[] = { "/sbin/devfs", "rule", "showsets", NULL };
 	if (!capture_command(sets, output, sizeof(output))) return -1;
 	bool occupied[1024] = { false };
@@ -486,6 +606,7 @@ prepare_devices(const char *directory, const Manifest *m, const char *username, 
 	snprintf(ruleset, 16, "%u", 60000 + id);
 	char *hide[] = { "/sbin/devfs", "rule", "-s", ruleset, "add", "hide", NULL };
 	if (run_command(hide[0], hide, NULL) != 0) return -1;
+	close(lock);
 	static const char *const basic[] = { "null", "zero", "random", "urandom" };
 	for (size_t i = 0; i < sizeof(basic) / sizeof(basic[0]); i++)
 		if (!unhide_device(ruleset, basic[i])) return -1;

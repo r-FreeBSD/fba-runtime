@@ -212,22 +212,25 @@ migrations.
 
 ## Failure and recovery
 
-FBA currently serializes launches and administrative changes. A second operation
-fails while an app is running. Stop the app before updating or removing it.
-SIGINT, SIGTERM, and SIGHUP trigger app teardown; jail removal terminates any
-remaining jailed processes before the state mount is unmounted.
+Different apps can run at the same time. Each app has one running instance, and
+cannot be updated or removed while it runs. SIGINT, SIGTERM, and SIGHUP send the
+app SIGTERM and give it 5 seconds to save its work before it is killed; jail
+removal then ends any remaining jailed processes before the state mount is
+unmounted.
 
-SIGKILL, host crashes, and failed unmounts can leave resources behind. FBA refuses
-to launch or mutate an app with a surviving jail or image mount. In the test VM,
-inspect `jls -n` and `mount -p`, remove only that app's jail, then unmount its
+After a power loss, host crash or killed launcher, the next launch or change of
+that app removes what the interrupted run left behind. FBA does this only for a
+session it recorded, and only once the app's jail has no processes. It refuses to
+launch or change an app with any other surviving jail or image mount. In that case,
+in the test VM, inspect `jls -n` and `mount -p`, remove only that app's jail, then unmount its
 `/.fba-state` mount. Never recursively delete an image with a live mount. Do not
 remove `/var/db/fba/data` as part of image cleanup. Hidden install staging and
 unselected revision directories can remain after abrupt interruption; inspect
 and back them up before administrator cleanup.
 
 Bundles run on the FreeBSD release they were built for and later releases of the
-same major version, on the same architecture. Patch levels do not matter. IDs start with `org.r-freebsd.`. Review the
-[bundle authoring guide](docs/BUNDLES.md) before building an image.
+same major version, on the same architecture. Patch levels do not matter. IDs
+start with `org.r-freebsd.`. Review the [bundle authoring guide](docs/BUNDLES.md) before building an image.
 
 ## Development
 

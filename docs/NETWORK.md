@@ -25,9 +25,13 @@ apps you trust. This is a network permission, not a domain allowlist.
 Internet launch loads the base `if_epair` interface module when needed; it
 does not load or enable PF.
 
-The initial backend reserves **10.253.0.0/30**, uses an ephemeral epair, and
-serializes app launches. It refuses overlapping host addresses or a more-specific
-route to the app address. A host using that range needs a different supported
+The backend reserves **10.253.0.0/24** and gives each running internet-enabled app
+its own ephemeral epair and /30 from that range, for up to 64 apps at once. The
+first app uses `10.253.0.2`, the next `10.253.0.6`, and so on, skipping any address
+with a conflicting interface, route or existing state. Launch is refused when none
+is free. Apps cannot reach each other. Hosts provisioned for the earlier
+10.253.0.0/30 range must reserve the larger one before running a second online
+app. A host using that range needs a different supported
 configuration before enabling this backend; changing it is not exposed as an
 unvalidated app option. A host using only a loopback DNS stub needs an
 administrator-configured non-loopback resolver. Do not substitute an external
@@ -40,7 +44,7 @@ forwarding, changes existing host interfaces, or rewrites the default route.
 An administrator must separately qualify the existing policy. Internet launch
 requires enabled PF, IPv4 forwarding, and this integration contract:
 
-- Reserve the `fba/*` anchor namespace and **10.253.0.0/30** exclusively for FBA.
+- Reserve the `fba/*` anchor namespace and **10.253.0.0/24** exclusively for FBA.
 - Put `nat-anchor "fba/*"` in the translation section before broader matching NAT.
   Translation rules must not use the `pass` modifier.
 - Place a bare root default deny (`block all` or `block return all`) before the
@@ -72,9 +76,9 @@ for forwarded, translated traffic when expressing host policy.
 
 Launch checks the active recursive rules, forwarding, interface skip status,
 occupied child anchors (rules, NAT or tables), overlapping routes/addresses and existing states involving
-`10.253.0.2`. Unreadable or oversized policy/state output fails closed. Existing
-reserved-address states are preserved and launch is refused, rather than deleting
-potentially unrelated traffic. The administrator must retain this contract on
+the app's address. Unreadable or oversized policy/state output fails closed. Existing
+reserved-address states are preserved and that address is skipped, rather than
+deleting potentially unrelated traffic. The administrator must retain this contract on
 later policy reloads; root can otherwise remove any sandbox's protection.
 This is a conservative integration for FreeBSD PF, not support for arbitrary PF,
 IPFW, routing, identity-based policies or another BSD's firewall.
@@ -82,14 +86,16 @@ IPFW, routing, identity-based policies or another BSD's firewall.
 Root configures the new VNET with native kernel APIs and loads only
 `fba/<jail-name>`; it never runs an app-image executable with root credentials.
 The app starts only after network configuration, as the invoking ordinary user.
-The existing global launch lock makes the reserved address lease exclusive.
+A lock held for the whole run makes each address lease exclusive.
 
 Normal exit and SIGINT/SIGTERM/SIGHUP remove the jail, epair and only that child's
 filter/NAT rules and nonpersistent private table. Cleanup kills states involving
-`10.253.0.2` in original, reply and pre-NAT address forms. This scope is safe only
+the app's address in original, reply and pre-NAT address forms. This scope is safe only
 because that address was exclusively leased and had no pre-existing states.
 Unrelated host rules, tables, states, files and forwarding settings remain intact.
-SIGKILL or a host crash can leave resources; inspect `jls -n`, `mount -p`,
+After SIGKILL or a host crash, the next launch of that app removes the epair,
+states and child anchor recorded for the interrupted run. If FBA reports that
+administrator recovery is required, inspect `jls -n`, `mount -p`,
 `devfs rule showsets`, `ifconfig -l`, `pfctl -a 'fba/*' -sr`,
 `pfctl -a 'fba/*' -sn`, `pfctl -ss` and the app's state mount before recovery.
 Remove only the identified app's jail, epair, reserved-address states and child

@@ -57,10 +57,10 @@ int main(void)
 	assert(!host_filter_compatible(implicit_pass));
 	assert(!host_filter_compatible(identity));
 	assert(!host_filter_compatible(nested));
-	assert(reserved_state_exists("vtnet0 tcp 192.168.122.103:1234 (10.253.0.2:5678) -> 1.1.1.1:443\n"));
-	assert(!reserved_state_exists("vtnet0 tcp 10.253.0.20:1234 -> 1.1.1.1:443\n"));
-	assert(!reserved_state_exists("vtnet0 tcp 110.253.0.2:1234 -> 1.1.1.1:443\n"));
-	assert(!reserved_state_exists(""));
+	assert(reserved_state_exists("vtnet0 tcp 192.168.122.103:1234 (10.253.0.2:5678) -> 1.1.1.1:443\n", "10.253.0.2"));
+	assert(!reserved_state_exists("vtnet0 tcp 10.253.0.20:1234 -> 1.1.1.1:443\n", "10.253.0.2"));
+	assert(!reserved_state_exists("vtnet0 tcp 110.253.0.2:1234 -> 1.1.1.1:443\n", "10.253.0.2"));
+	assert(!reserved_state_exists("", "10.253.0.2"));
 	char dev[] = "/tmp/fba-dev-XXXXXX", path[PATH_MAX], source[64], relative[32], expected[64];
 	assert(mkdtemp(dev) != NULL);
 	snprintf(path, sizeof(path), "%s/dri", dev);
@@ -83,6 +83,30 @@ int main(void)
 	assert(unlink(path) == 0);
 	snprintf(path, sizeof(path), "%s/dri", dev);
 	assert(rmdir(path) == 0 && rmdir(dev) == 0);
+	assert(reserved_state_exists("em0 tcp 10.253.0.6:1234 -> 1.1.1.1:443\n", "10.253.0.6"));
+	AppNetwork net = { 0 };
+	network_addresses(&net, 0);
+	assert(!strcmp(net.gateway, "10.253.0.1") && !strcmp(net.guest_address, "10.253.0.2"));
+	network_addresses(&net, 1);
+	assert(!strcmp(net.gateway, "10.253.0.5") && !strcmp(net.guest_address, "10.253.0.6"));
+	network_addresses(&net, FBA_LEASES - 1);
+	assert(!strcmp(net.gateway, "10.253.0.253") && !strcmp(net.guest_address, "10.253.0.254"));
+	char first[128], second[128];
+	assert(app_jail_name(first, sizeof(first), "org.r-freebsd.HelloUI") && !strcmp(first, "fba_HelloUI"));
+	assert(app_jail_name(first, sizeof(first), "org.r-freebsd.foo.bar"));
+	assert(app_jail_name(second, sizeof(second), "org.r-freebsd.foo-bar"));
+	assert(!strcmp(first, "fba_foo_bar") && !strcmp(second, "fba_foo-bar"));
+	assert(!app_jail_name(first, 8, "org.r-freebsd.HelloUI"));
+	int lease;
+	const char *id = "org.r-freebsd.HelloUI";
+	assert(parse_session("fba-session-1 org.r-freebsd.HelloUI -1\n", id, &lease) && lease == -1);
+	assert(parse_session("fba-session-1 org.r-freebsd.HelloUI 3\n", id, &lease) && lease == 3);
+	const char *damaged[] = { "", "fba-session-1 org.r-freebsd.Other -1\n",
+	    "fba-session-2 org.r-freebsd.HelloUI -1\n", "fba-session-1 org.r-freebsd.HelloUI\n",
+	    "fba-session-1 org.r-freebsd.HelloUI -2\n", "fba-session-1 org.r-freebsd.HelloUI 64\n",
+	    "fba-session-1 org.r-freebsd.HelloUI 0 extra\n" };
+	for (size_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++)
+		assert(!parse_session(damaged[i], id, &lease));
 	puts("host-policy contract and reserved-state checks passed");
 	return 0;
 }
