@@ -16,6 +16,7 @@ import tempfile
 import time
 
 PREFIX = Path(__file__).resolve().parent.parent
+STOP_SECONDS = 20  # The helper gives the app 5 seconds, then removes its jail.
 
 
 def stop(process):
@@ -150,12 +151,14 @@ def launch(app_id):
     compositor_work = None
     token = secrets.token_hex(16)
     state = Path("/var/db/fba/data") / str(os.getuid()) / app_id
+    running = False
     previous_umask = os.umask(0o077)
     try:
         helper = subprocess.Popen([str(PREFIX / "bin/doas"), str(PREFIX / "libexec/fba-run-helper"),
                                    "--gui", token, app_id], stdout=subprocess.PIPE)
         # Policy arrives from the locked, authorized helper before any image code runs.
         policy = session_config(helper, app_id)
+        running = True
         session = state / (("session-" if policy["wayland"] else "x11-") + token)
         session.mkdir(mode=0o700)
         if policy["wayland"]:
@@ -230,6 +233,15 @@ def launch(app_id):
     finally:
         if helper is not None and helper.stdout is not None:
             helper.stdout.close()
+        if running:
+            # The closed pipe asks the helper to stop the app. Keep its display and
+            # file dialogs alive meanwhile so it can save its work.
+            for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                signal.signal(number, signal.SIG_IGN)
+            try:
+                helper.wait(timeout=STOP_SECONDS)
+            except subprocess.TimeoutExpired:
+                print("The app is taking too long to stop; closing its display", file=sys.stderr)
         for process in reversed(processes):
             stop(process)
         if helper is not None and helper.poll() is None:

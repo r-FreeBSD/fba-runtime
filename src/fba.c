@@ -54,6 +54,7 @@
 #define MAX_MANIFEST (64 * 1024)
 #define MAX_ENTRIES 100000
 #define MAX_APP_OPEN_FILES 4096
+#define APP_STOP_SECONDS 5
 #define MAX_ARCHIVE_BYTES (1024ULL * 1024ULL * 1024ULL)
 
 typedef struct {
@@ -1419,14 +1420,25 @@ list_apps(void)
 	return 0;
 }
 
+/* On cancellation, ask the child to stop and kill it only after the grace period. */
 static int
-wait_child(pid_t pid)
+wait_process(pid_t pid, time_t grace)
 {
 	int wstatus;
+	bool asked = false;
+	struct timespec started = { 0 };
 	for (;;) {
 		desktop_cancelled();
-		if (interrupted)
-			kill(pid, SIGKILL);
+		if (interrupted) {
+			struct timespec now;
+			clock_gettime(CLOCK_MONOTONIC, &now);
+			if (grace > 0 && !asked) {
+				kill(pid, SIGTERM);
+				started = now;
+				asked = true;
+			} else if (grace == 0 || now.tv_sec - started.tv_sec >= grace)
+				kill(pid, SIGKILL);
+		}
 		pid_t result = waitpid(pid, &wstatus, WNOHANG);
 		if (result == pid)
 			break;
@@ -1440,6 +1452,12 @@ wait_child(pid_t pid)
 	if (WIFSIGNALED(wstatus))
 		return 128 + WTERMSIG(wstatus);
 	return -1;
+}
+
+static int
+wait_child(pid_t pid)
+{
+	return wait_process(pid, 0);
 }
 
 static int
@@ -1493,12 +1511,15 @@ run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gi
 			perror("limit sandbox file descriptors");
 			_exit(EX_OSERR);
 		}
+		/* A stop request that arrived before exec must not be lost to our handler. */
+		if (interrupted)
+			_exit(128 + interrupted);
 		char *argv[] = { (char *)m->command, NULL };
 		execve(m->command, argv, envp);
 		perror(m->command);
 		_exit(EX_UNAVAILABLE);
 	}
-	return wait_child(pid);
+	return wait_process(pid, APP_STOP_SECONDS);
 }
 
 static bool
