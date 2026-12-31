@@ -2,8 +2,7 @@
 
 FBA is an experimental shared-kernel application runtime. Successful builds and
 VM checks establish particular boundaries, not production sandbox assurance.
-Use trusted test applications and a disposable environment until the release
-gates below are met. Report a suspected boundary failure privately to repository
+Use trusted test applications in a disposable environment. Report a suspected boundary failure privately to repository
 maintainers before publishing exploit details or sensitive user data.
 
 ## Protected boundaries
@@ -74,20 +73,3 @@ read descriptors, overwriting, clipboard, screencast and PipeWire mediation rema
 Selected files can change after opening. App images and pinned CA bundles need rebuilding
 for security updates. Permission increases on update require administrator review;
 there is no graphical permission-diff approval interface yet.
-
-## Release gates
-
-- Independent adversarial review of privileged paths, IPC, lifetime/race handling,
-  archive parsing, device ioctls, bus filters and desktop brokers; fuzz malformed
-  inputs and interruption/recovery paths on supported FreeBSD versions.
-- Process/CPU/memory/storage quotas and denial-of-service containment, enforced
-  with supported FreeBSD facilities, plus concurrent applications and app IDs.
-- Physical GPU, camera and audio qualification across supported drivers, a native
-  host Wayland session, broader desktop/toolkit/assistive-technology matrices and
-  legacy X11 regression coverage.
-- Standard portal app identity integration and permission storage before forwarding
-  full XDG portals; mediated capture and other desktop capabilities as needed.
-- Host package upgrade/policy preservation matrix, crash/power-loss recovery,
-  signed release provenance, repository freshness/key rotation and security updates.
-
-These release gates remain necessary; other BSDs require separate support work.

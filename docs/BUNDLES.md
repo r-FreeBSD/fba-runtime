@@ -78,6 +78,21 @@ declared entry sizes. Archive ownership is replaced with root ownership; setuid,
 setgid, sticky, and group/other write bits are stripped. The runtime creates the
 writable app home separately, so do not rely on writable image directories.
 
+JSON string fields must not contain control characters or embedded NULs.
+Duplicate keys are rejected and UCL include macros are disabled. The existing
+libucl parser also accepts its configuration syntax; authors should emit JSON
+for interoperability. Network permission must be an explicit boolean, but a
+true value requires the scoped PF backend described in [NETWORK.md](NETWORK.md).
+Host filesystem grants remain unsupported. Accepted device permissions are
+`inherited-terminal`, `nested-x11`, `wayland`, `gpu`, `audio-playback`,
+`audio-record`, and `camera`. `wayland` and `nested-x11` are mutually exclusive.
+Both use the ordinary-user graphical launcher; Wayland is preferred.
+Public desktop permissions are `file-open`, `file-save`, `notifications`, and
+`accessibility`. Set these as booleans in the optional `permissions.desktop`
+object. They default to false and
+require a graphical transport. Unknown keys and malformed values are rejected.
+See [DESKTOP.md](DESKTOP.md) for the exact capabilities and consent protocol.
+
 The app receives private display/bus sockets only; no host display cookie,
 compositor control socket or unrestricted session/system bus is granted.
 GPU and media permissions expose only approved character nodes already accessible
