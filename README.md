@@ -179,6 +179,14 @@ Select **Uninstall** in About and confirm to remove the installation for
 all users while keeping their saved app data. The administrator can grant
 this action for a specific app using the optional rule in the sample policy.
 
+![Hello World About window with internet access off and graphics acceleration on](docs/screenshots/hello-world-about.png)
+
+![Uninstall confirmation explains that saved app data is kept](docs/screenshots/hello-world-uninstall.png)
+
+The screenshots show the About interface with Hello World example settings.
+
+### Update and roll back
+
 Updates require the same app ID and publisher key name. A complete new revision
 is extracted before a single selection record switches active and previous
 revisions. Rollback exchanges those two revisions. Interrupted extraction leaves
