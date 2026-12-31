@@ -386,6 +386,32 @@ render_name(const char *name)
 	return true;
 }
 
+/*
+ * drm-kmod publishes dri/renderD<N> as an alias (a symlink) of drm/<N>.
+ * Return the real node, 0 for an unexpected link, or -1 on error.
+ */
+static int
+resolve_render_node(const char *dev, const char *name, char source[64], char relative[32])
+{
+	char target[32], expected[32];
+	struct stat st;
+	const char *number = name + strlen("renderD");
+	if (snprintf(relative, 32, "dri/%s", name) >= 32 ||
+	    snprintf(source, 64, "%s/%s", dev, relative) >= 64 || lstat(source, &st) == -1)
+		return -1;
+	if (!S_ISLNK(st.st_mode))
+		return 1;
+	ssize_t n = readlink(source, target, sizeof(target) - 1);
+	if (n == -1)
+		return -1;
+	target[n] = '\0';
+	snprintf(expected, sizeof(expected), "../drm/%s", number);
+	if (strcmp(target, expected) != 0)
+		return 0;
+	snprintf(relative, 32, "drm/%s", number);
+	return snprintf(source, 64, "%s/%s", dev, relative) < 64 ? 1 : -1;
+}
+
 static bool
 unhide_device(const char *ruleset, const char *path)
 {
@@ -489,13 +515,21 @@ prepare_devices(const char *directory, const Manifest *m, const char *username, 
 			}
 			char source[64], relative[32];
 			struct stat st;
-			if (snprintf(source, sizeof(source), "%s/%s", directories[i], name) >= (int)sizeof(source) ||
-				lstat(source, &st) == -1) { ok = false; break; }
+			if (gpu) {
+				int resolved = resolve_render_node("/dev", name, source, relative);
+				if (resolved < 0) { ok = false; break; }
+				if (resolved == 0) continue;
+			} else if (snprintf(source, sizeof(source), "%s/%s", directories[i], name) >= (int)sizeof(source) ||
+				snprintf(relative, sizeof(relative), "%s", name) >= (int)sizeof(relative)) { ok = false; break; }
+			if (lstat(source, &st) == -1) { ok = false; break; }
 			int allowed = caller_device(source, &st, username, uid, gid, access_mode);
 			if (allowed < 0) { ok = false; break; }
 			if (!allowed) continue;
-			snprintf(relative, sizeof(relative), "%s%s", gpu ? "dri/" : "", name);
+			char alias[32];
+			snprintf(alias, sizeof(alias), "dri/%s", name);
+			bool linked = gpu && strcmp(relative, alias) != 0;
 			if (++exposed > 64 || (gpu && !unhide_device(ruleset, "dri")) ||
+				(linked && (!unhide_device(ruleset, "drm") || !unhide_device(ruleset, alias))) ||
 				!expose_device(ruleset, relative, &st, mask)) { ok = false; break; }
 			if (gpu) gpu_count++;
 			if (audio && !audio_device[0]) strlcpy(audio_device, source, 64);

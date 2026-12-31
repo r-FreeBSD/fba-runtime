@@ -118,10 +118,16 @@ def proxy_bus(address, path, accessibility=False, notifications=True, a11y_statu
         raise
 
 
-def has_render_node():
-    for path in sorted(Path("/dev/dri").glob("renderD*")):
+def has_render_node(dev=Path("/dev")):
+    for path in sorted((dev / "dri").glob("renderD*")):
         if re.fullmatch(r"renderD[0-9]+", path.name):
+            number = path.name.removeprefix("renderD")
             try:
+                # drm-kmod publishes each render node as an alias of drm/<number>.
+                if path.is_symlink():
+                    if os.readlink(path) != "../drm/" + number:
+                        continue
+                    path = dev / "drm" / number
                 fd = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
             except OSError:
                 continue

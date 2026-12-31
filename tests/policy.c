@@ -61,6 +61,28 @@ int main(void)
 	assert(!reserved_state_exists("vtnet0 tcp 10.253.0.20:1234 -> 1.1.1.1:443\n"));
 	assert(!reserved_state_exists("vtnet0 tcp 110.253.0.2:1234 -> 1.1.1.1:443\n"));
 	assert(!reserved_state_exists(""));
+	char dev[] = "/tmp/fba-dev-XXXXXX", path[PATH_MAX], source[64], relative[32], expected[64];
+	assert(mkdtemp(dev) != NULL);
+	snprintf(path, sizeof(path), "%s/dri", dev);
+	assert(mkdir(path, 0700) == 0);
+	snprintf(path, sizeof(path), "%s/dri/renderD128", dev);
+	assert(symlink("../drm/128", path) == 0);
+	assert(resolve_render_node(dev, "renderD128", source, relative) == 1);
+	snprintf(expected, sizeof(expected), "%s/drm/128", dev);
+	assert(!strcmp(source, expected) && !strcmp(relative, "drm/128"));
+	assert(unlink(path) == 0 && symlink("../drm/0", path) == 0);
+	assert(resolve_render_node(dev, "renderD128", source, relative) == 0);
+	assert(unlink(path) == 0 && symlink("../mem", path) == 0);
+	assert(resolve_render_node(dev, "renderD128", source, relative) == 0);
+	assert(unlink(path) == 0);
+	assert(resolve_render_node(dev, "renderD128", source, relative) == -1);
+	int node = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	assert(node != -1 && close(node) == 0);
+	assert(resolve_render_node(dev, "renderD128", source, relative) == 1);
+	assert(!strcmp(source, path) && !strcmp(relative, "dri/renderD128"));
+	assert(unlink(path) == 0);
+	snprintf(path, sizeof(path), "%s/dri", dev);
+	assert(rmdir(path) == 0 && rmdir(dev) == 0);
 	puts("host-policy contract and reserved-state checks passed");
 	return 0;
 }

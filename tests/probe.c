@@ -67,6 +67,16 @@ main(void)
         }
         closedir(devices);
     }
+    /* drm-kmod's real nodes: render minors start at 128, primary nodes stay hidden. */
+    devices = opendir("/dev/drm");
+    if (devices) {
+        struct dirent *entry;
+        while ((entry = readdir(devices)))
+            if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..") &&
+                (strcmp(gpu, "render-nodes") || atoi(entry->d_name) < 128))
+                return 21;
+        closedir(devices);
+    }
     int null = open("/dev/null", O_WRONLY);
     if (null == -1 || write(null, "x", 1) != 1)
         return 12;
@@ -79,7 +89,7 @@ main(void)
         const char *n = node->d_name;
         if (strcmp(n, ".") && strcmp(n, "..") && strcmp(n, "null") && strcmp(n, "zero") &&
             strcmp(n, "random") && strcmp(n, "urandom") &&
-            (strcmp(n, "dri") || strcmp(gpu, "render-nodes")))
+            ((strcmp(n, "dri") && strcmp(n, "drm")) || strcmp(gpu, "render-nodes")))
             return 14;
     }
     closedir(dev);

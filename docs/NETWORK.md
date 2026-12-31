@@ -106,6 +106,8 @@ software rendering. With it FBA checks which `/dev/dri/renderD<number>` characte
 devices the invoking account can actually open, then exposes only those devices
 through a private devfs mount, with root-owned nodes retaining the source group and only the source read/write
 permission bits. The app cannot chmod nodes to widen its grant. Host device ownership, modes and rulesets are unchanged.
+The graphics drivers publish `renderD<number>` as a link to `/dev/drm/<number>`;
+FBA exposes the link and that one node, and ignores a link to anything else.
 FBA creates an unused private ruleset in 60000–61023, hides all devices, and adds
 only the exact permitted paths before mounting it. Those rules also hide newly
 attached devices. Exit unmounts the private devfs and removes only its owned
