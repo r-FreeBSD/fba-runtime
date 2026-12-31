@@ -20,7 +20,9 @@ cleanup() {
     status=$?
     trap - EXIT
     if [ "$status" -ne 0 ]; then
-        tail -40 "$work/session.log" "$work/agent.log" "$work/xvfb.log" 2>/dev/null || true
+        tail -40 "$work/session.log" "$work/xvfb.log" 2>/dev/null || true
+        xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null || true
+        ck-list-sessions || true
     fi
     pkill -TERM -U "$user" 2>/dev/null || true
     if [ -n "${xvfb:-}" ]; then kill "$xvfb" 2>/dev/null || true; fi
@@ -78,19 +80,39 @@ cat > "$work/menu.py" <<'PY'
 from pathlib import Path
 import sys
 import time
+import gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi
 from gi.repository import Gio
 
+def activate(node, name):
+    if node.get_name() == name and node.get_n_actions() > 0:
+        return node.do_action(0)
+    for index in range(node.get_child_count()):
+        child = node.get_child_at_index(index)
+        if child is not None and activate(child, name):
+            return True
+    return False
+
 while True:
-    for action in ("about", "launch"):
+    for action in ("about", "launch", "toggle", "remove", "confirm"):
         command = Path.home() / action
-        if command.exists():
-            command.unlink()
+        if not command.exists():
+            continue
+        if action in ("about", "launch"):
             entry = Gio.DesktopAppInfo.new_from_filename(sys.argv[1])
             assert entry is not None and "About" in entry.list_actions()
             if action == "about":
                 entry.launch_action("About", None)
             else:
                 entry.launch([], None)
+        else:
+            nodes = Atspi.get_desktop(0)
+            target = {"toggle": "Internet access", "remove": "Uninstall…", "confirm": "Uninstall"}[action]
+            if not activate(nodes, target):
+                continue
+        command.unlink()
+        print("Desktop action:", action, flush=True)
     time.sleep(0.1)
 PY
 su -m "$user" -c "ck-launch-session dbus-run-session -- sh -c '
@@ -114,10 +136,11 @@ permission() {
     su -m "$user" -c "fba app-permissions '$id'" | grep -q "$(printf 'network\t%s' "$1")"
 }
 prompt() {
-    xdotool search --onlyvisible --class 'olkit-gnome' 2>/dev/null | while read -r candidate; do
+    for candidate in $(xdotool search --onlyvisible --class 'olkit' 2>/dev/null); do
         size=$(xdotool getwindowgeometry --shell "$candidate" | awk -F= '$1=="WIDTH" {print $2}')
-        if [ "${size:-0}" -gt 100 ]; then printf '%s\n' "$candidate"; fi
-    done | grep .
+        if [ "${size:-0}" -gt 100 ]; then printf '%s\n' "$candidate"; return 0; fi
+    done
+    window --name 'Authentication|Authenticate'
 }
 authenticate() {
     dialog=$(wait_for prompt)
@@ -135,12 +158,12 @@ app_pid() {
 sleep 2
 open_menu about
 about=$(wait_for window --name '^About Hello World$')
-xdotool mousemove --window "$about" 469 229 click 1
+open_menu toggle
 dialog=$(wait_for prompt)
 xdotool windowfocus "$dialog" key Escape
 wait_for permission on
 sleep .5
-xdotool mousemove --window "$about" 469 229 click 1
+open_menu toggle
 authenticate
 wait_for permission off
 
@@ -153,14 +176,9 @@ procstat -e "$pid" | grep -q 'FBA_NETWORK=none'
 kill -TERM "$pid"
 wait_for sh -c '! jls -j fba_HelloUI >/dev/null 2>&1'
 
-xdotool mousemove --window "$about" 72 609 click 1
-confirm=$(xdotool getwindowfocus)
-test "$confirm" != "$about"
-# The confirmation has Cancel on the left and Uninstall on the right.
-size=$(xdotool getwindowgeometry --shell "$confirm")
-width=$(printf '%s\n' "$size" | awk -F= '$1=="WIDTH" {print $2}')
-height=$(printf '%s\n' "$size" | awk -F= '$1=="HEIGHT" {print $2}')
-xdotool mousemove --window "$confirm" "$((width * 3 / 4))" "$((height - 24))" click 1
+open_menu remove
+wait_for test ! -e "$work/home/remove"
+open_menu confirm
 authenticate
 wait_for test ! -e "$entry"
 test ! -L "$entry"
