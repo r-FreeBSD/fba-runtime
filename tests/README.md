@@ -223,18 +223,7 @@ consent and waits for a successful save acknowledgement. Run them with
 `cargo test --locked --manifest-path examples/hello-ui/Cargo.toml`.
 See [Save As](../docs/SAVE-AS.md).
 
-## Imagine export fixture
+## Export fixture prerequisites
 
-`test_imagine_fixture.py` checks the original calibration PNG's checksums and
-pixel data, refusal to replace an existing gallery, and the export verifier's
-byte/ownership/mode checks. FreeBSD requires the matching Python SQLite extension
-(`pkg install py312-sqlite3` on the checked Python 3.12 target). This is a test
-prerequisite; the Imagine FBA uses bundled SQLite and needs no Python SQLite
-module. See [the Imagine example](../examples/imagine/README.md) for native Cargo
-and real-chooser test steps.
-
-## Local image service
-
-`python3 tests/test_image_portal.py` checks the image-only broker policy. On
-FreeBSD it also exercises real Unix peer credentials with controlled service
-responses. Fixtures do not establish model execution.
+The export fixture tests require the SQLite extension that matches the test
+host's Python version. Install `py312-sqlite3` when using Python 3.12 on FreeBSD.

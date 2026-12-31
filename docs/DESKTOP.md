@@ -114,10 +114,3 @@ it to unrestricted AT-SPI calls or `--talk=*` to resolve toolkit issues.
 The sample enables AccessKit, supplies named controls and a named window, announces
 status with polite live regions, supports keyboard focus/activation and 100–200%
 scaling with scrolling. Broader toolkit and assistive-technology support remains a release gate.
-
-## Local image generation
-
-The optional `desktop.image-generation` permission exposes a bounded image-only
-Oqelith broker, with CPU-only computation unless `gpu` is also granted. It never
-exposes the full host service socket or model folders. See
-[image permissions and limits](IMAGE-GENERATION.md).

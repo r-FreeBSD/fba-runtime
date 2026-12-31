@@ -87,8 +87,9 @@ Host filesystem grants remain unsupported. Accepted device permissions are
 `inherited-terminal`, `nested-x11`, `wayland`, `gpu`, `audio-playback`,
 `audio-record`, and `camera`. `wayland` and `nested-x11` are mutually exclusive.
 Both use the ordinary-user graphical launcher; Wayland is preferred.
-The optional `permissions.desktop` object accepts explicit boolean keys
-`file-open`, `file-save`, `image-generation`, `notifications`, and `accessibility`, defaulting to false. These
+Public desktop permissions are `file-open`, `file-save`, `notifications`, and
+`accessibility`. Set these as booleans in the optional `permissions.desktop`
+object. They default to false and
 require a graphical transport. Unknown keys and malformed values are rejected.
 See [DESKTOP.md](DESKTOP.md) for the exact capabilities and consent protocol.
 
@@ -142,6 +143,3 @@ it does not revoke previously installed images. There is not yet a signed
 repository index, freshness policy, namespace delegation, revocation protocol,
 or automatic download/update service. A trusted signature authenticates the
 publisher, not the safety of the application.
-
-`image-generation` uses the ordinary-user, image-only Oqelith broker. Without a
-`gpu` grant it requires CPU-only inference. See [image generation](IMAGE-GENERATION.md).

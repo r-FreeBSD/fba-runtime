@@ -38,7 +38,7 @@ array. Compilation and GUI execution refuse root privileges.
 
 ## Status
 
-The core workflow targets FreeBSD amd64. It includes Ed25519 bundle verification, publisher-pinned updates, rollback, ordinary-user jail launch, persistent per-user app data, and cleanup on cancellation. See the [completion gates](docs/PROJECT_NOTES.md) for remaining work.
+The core workflow targets FreeBSD amd64. It includes Ed25519 bundle verification, publisher-pinned updates, rollback, ordinary-user jail launch, persistent per-user app data, and cleanup on cancellation.
 
 GUI bundles can use an isolated Wayland compositor, read-only opening,
 user-approved Save As, filtered notification and accessibility buses, and explicit GPU/audio/camera
@@ -52,9 +52,8 @@ Launch preserves unrelated rules, tables, states and forwarding policy. Unsuppor
 PF configurations fail closed, including the old quick-hook/floating-state setup.
 See [network/device provisioning](docs/NETWORK.md).
 
-This remains experimental: full standard desktop portals, physical GPU/camera
-qualification, resource quotas and independent security review are release gates.
-Use disposable VMs and trusted test applications. See the [security model](docs/SECURITY.md).
+FBA is experimental. Use disposable VMs and trusted test applications.
+See the [security model](docs/SECURITY.md) for the runtime’s boundaries.
 FreeBSD is the initial target; other BSDs require separate backends or validation.
 
 FBA uses a private [AppJail backend](docs/BACKEND.md) for jail lifecycle.
@@ -68,14 +67,6 @@ The updated Hello World UI includes **Save greeting as…**. With the separate
 filename. The app cannot browse that folder or overwrite existing files.
 Read the [Save As walkthrough and app integration guide](docs/SAVE-AS.md).
 Saving works offline and does not change host firewall rules.
-
-## Imagine as an FBA
-
-[The Imagine example](examples/imagine/README.md) packages the real Rust desktop
-app with local Oqelith image generation and user-approved PNG export. Its default
-recipe uses CPU-only inference and disables networking and host-folder access.
-An optional GPU grant permits hardware acceleration under the host's policies.
-See [image permissions and setup](docs/IMAGE-GENERATION.md).
 
 ## More language examples
 
@@ -210,8 +201,7 @@ and back them up before administrator cleanup.
 
 Bundles currently require the exact host release string and architecture, and
 IDs start with `org.r-freebsd.`. Review the
-[bundle authoring guide](docs/BUNDLES.md) before building an image. Shared runtime
-ABIs, broader publisher namespaces, and patch-level compatibility remain gates.
+[bundle authoring guide](docs/BUNDLES.md) before building an image.
 
 ## Development
 
@@ -223,5 +213,4 @@ FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 make test
 ```
 
 See [tests](tests/README.md), [AGENTS.md](AGENTS.md), and the
-[organization guide](https://github.com/r-FreeBSD/.github). Preserve the
-experimental status until the documented release gates have evidence.
+[organization guide](https://github.com/r-FreeBSD/.github).
