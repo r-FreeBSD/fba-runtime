@@ -28,11 +28,11 @@
     </figure>
   </section>
   <section class="section" id="workflow">
-    <div><p class="eyebrow">Developer workflow</p><h2>Start with Hello World</h2><p>Build the Rust desktop example, inspect its permissions, then follow the guide to install and launch it. Console recipes are also available for Zig, Go, Java and Objective-C.</p><a href="https://github.com/r-FreeBSD/fba-runtime/tree/main/examples">Browse the examples →</a></div>
+    <div><p class="eyebrow">Developer workflow</p><h2>Start with Hello World</h2><p>Build the Rust desktop example, inspect its permissions, then follow the guide to install and launch it. Console recipes are also available for Zig, Go, Java and Objective-C.</p><a href="https://github.com/r-FreeBSD/fba-runtime/tree/main/examples/hello-ui">Open the Hello World guide →</a></div>
     <pre><code><span># Build the example</span>
 fba build examples/hello-ui/fba.json
 
-<span># Inspect the generated bundle</span>
+<span># Inspect the bundle</span>
 fba info examples/hello-ui/dist/org.r-freebsd.HelloUI.fba
 
 <span># Run after administrator installation</span>
@@ -41,7 +41,7 @@ fba run org.r-freebsd.HelloUI</code></pre>
   <section class="capabilities" aria-label="Runtime capabilities">
     <article><h3>Scoped permissions</h3><p>Networking defaults to off. Internet access depends on the administrator’s existing PF policy. Wayland and user-approved file access are separate grants.</p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/NETWORK.md">Network policy →</a></article>
     <article><h3>Save files with consent</h3><p>Apps can ask the host to open a Save As dialog. The user chooses a new filename, and the app receives permission to save that file.</p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/SAVE-AS.md">Save As guide →</a></article>
-    <article><h3>Publisher trust</h3><p>Verify signed bundles, pin updates to the installed publisher and roll back to a previous app revision while keeping user data.</p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/BUNDLES.md">Bundle format →</a></article>
+    <article><h3>Publisher trust</h3><p>Verify signed bundles, pin updates to the installed publisher and roll back to a previous app revision while keeping user data.</p><a href="https://github.com/r-FreeBSD/fba-runtime#use-update-and-remove-an-application">Install and update guide →</a></article>
   </section>
   <section class="release"><div><h2>Production readiness</h2><p>Remaining work includes jail-wide resource budgets, recovery testing, independent security review, signed distribution and physical device qualification.</p></div><a href="https://github.com/r-FreeBSD/fba-runtime/pull/3">Release checklist and first fixes →</a></section>
 </main>
