@@ -671,18 +671,18 @@ fail:
 }
 
 static bool
-parse_manifest_file(const char *filename, Manifest *manifest)
+parse_installed_manifest(int directory, Manifest *manifest)
 {
 	int fd = -1;
 	struct stat st;
 	char *data = NULL;
 	size_t offset = 0;
 	bool ok = false;
-	fd = open(filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	fd = openat(directory, "manifest.json", O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
 	if (fd == -1 || fstat(fd, &st) == -1 || !S_ISREG(st.st_mode) ||
 	    st.st_uid != 0 || (st.st_mode & 022) != 0 ||
 	    st.st_size <= 0 || st.st_size > MAX_MANIFEST) {
-		fprintf(stderr, "Cannot read installed manifest: %s\n", filename);
+		fprintf(stderr, "Cannot read installed manifest\n");
 		goto done;
 	}
 	data = malloc((size_t)st.st_size + 1);
@@ -899,35 +899,40 @@ done:
 }
 
 static int
-open_regular_beneath(const char *root, const char *relative, bool executable)
+open_owned_directory(int parent, const char *name)
+{
+	struct stat st;
+	int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd >= 0 && (fstat(fd, &st) == -1 || st.st_uid != 0 || (st.st_mode & 022) != 0)) {
+		close(fd);
+		errno = EPERM;
+		return -1;
+	}
+	return fd;
+}
+
+static int
+open_regular_beneath(int root, const char *relative, bool executable)
 {
 	char copy[PATH_MAX], *save = NULL, *part;
 	int dirfd, fd = -1;
 	struct stat st;
 	if (!normalize_relative(relative, copy, sizeof(copy)) || strcmp(copy, ".") == 0)
 		return -1;
-	dirfd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+	dirfd = fcntl(root, F_DUPFD_CLOEXEC, 3);
 	if (dirfd == -1)
 		return -1;
-	if (fstat(dirfd, &st) == -1 || st.st_uid != 0 || (st.st_mode & 022) != 0) {
-		close(dirfd);
-		return -1;
-	}
 	part = strtok_r(copy, "/", &save);
 	while (part != NULL) {
 		char *next = strtok_r(NULL, "/", &save);
 		if (next == NULL) {
-			fd = openat(dirfd, part, O_RDONLY | O_NOFOLLOW);
+			fd = openat(dirfd, part, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
 			break;
 		}
-		int nextfd = openat(dirfd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+		int nextfd = open_owned_directory(dirfd, part);
 		close(dirfd);
 		if (nextfd == -1)
 			return -1;
-		if (fstat(nextfd, &st) == -1 || st.st_uid != 0 || (st.st_mode & 022) != 0) {
-			close(nextfd);
-			return -1;
-		}
 		dirfd = nextfd;
 		part = next;
 	}
@@ -942,7 +947,7 @@ open_regular_beneath(const char *root, const char *relative, bool executable)
 }
 
 static bool
-validate_extracted(const char *root, const Manifest *m)
+validate_extracted(int root, const Manifest *m)
 {
 	char rel[PATH_MAX];
 	int fd;
@@ -967,6 +972,17 @@ validate_extracted(const char *root, const Manifest *m)
 		close(fd);
 	}
 	return true;
+}
+
+static bool
+validate_staging(const char *path, const Manifest *m)
+{
+	int fd = open_owned_directory(AT_FDCWD, path);
+	if (fd == -1)
+		return false;
+	bool ok = validate_extracted(fd, m);
+	close(fd);
+	return ok;
 }
 
 static bool
@@ -998,7 +1014,11 @@ verify_bundle(int bundlefd, const char *publisher, const char *signature)
 	snprintf(keyname, sizeof(keyname), "%s.pem", publisher);
 	char keypath[PATH_MAX];
 	snprintf(keypath, sizeof(keypath), "%s/%s", &FBA_KEYS[1], keyname);
-	keyfd = open_regular_beneath("/", keypath, false);
+	int root = open_owned_directory(AT_FDCWD, "/");
+	if (root == -1)
+		goto done;
+	keyfd = open_regular_beneath(root, keypath, false);
+	close(root);
 	if (keyfd == -1 || fstat(keyfd, &st) == -1 || st.st_size > 16384)
 		goto done;
 	keyfile = fdopen(keyfd, "r");
@@ -1057,16 +1077,18 @@ write_publisher(const char *appdir, const char *publisher)
 static bool
 publisher_matches(const char *appdir, const char *publisher)
 {
-	char value[65] = {0}, path[PATH_MAX];
+	char value[65] = {0};
 	struct stat st;
-	if (snprintf(path, sizeof(path), "%s/publisher", appdir) >= (int)sizeof(path))
+	int directory = open_owned_directory(AT_FDCWD, appdir);
+	if (directory == -1)
 		return false;
-	if (lstat(path, &st) == -1)
-		return errno == ENOENT && publisher == NULL;
-	int fd = open_regular_beneath(appdir, "publisher", false);
+	int fd = openat(directory, "publisher", O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	int saved = errno;
+	close(directory);
 	if (fd == -1)
-		return false;
-	bool ok = fstat(fd, &st) == 0 && st.st_size > 0 && st.st_size < (off_t)sizeof(value) &&
+		return saved == ENOENT && publisher == NULL;
+	bool ok = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0 &&
+	    (st.st_mode & 022) == 0 && st.st_size > 0 && st.st_size < (off_t)sizeof(value) &&
 	    read(fd, value, (size_t)st.st_size) == st.st_size && publisher != NULL &&
 	    valid_publisher(value) && strcmp(value, publisher) == 0;
 	close(fd);
@@ -1087,15 +1109,13 @@ valid_deployment(const char *name)
 }
 
 static bool
-read_selection(const char *appdir, char current[32], char previous[32])
+read_selection_at(int appdir, char current[32], char previous[32])
 {
-	char path[PATH_MAX], buffer[128], extra;
+	char buffer[128], extra;
 	struct stat st;
 	int fd;
 	ssize_t n;
-	if (snprintf(path, sizeof(path), "%s/selection", appdir) >= (int)sizeof(path))
-		return false;
-	fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+	fd = openat(appdir, "selection", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
 	if (fd == -1 && errno == ENOENT) {
 		strlcpy(current, "root", 32);
 		previous[0] = '\0';
@@ -1122,6 +1142,17 @@ read_selection(const char *appdir, char current[32], char previous[32])
 }
 
 static bool
+read_selection(const char *appdir, char current[32], char previous[32])
+{
+	int fd = open_owned_directory(AT_FDCWD, appdir);
+	if (fd == -1)
+		return false;
+	bool ok = read_selection_at(fd, current, previous);
+	close(fd);
+	return ok;
+}
+
+static bool
 write_selection(const char *appdir, const char *current, const char *previous)
 {
 	char temp[PATH_MAX], path[PATH_MAX], buffer[80];
@@ -1144,19 +1175,30 @@ write_selection(const char *appdir, const char *current, const char *previous)
 }
 
 static bool
+read_deployment(int appdir, const char *revision, Manifest *m)
+{
+	if (!valid_deployment(revision))
+		return false;
+	int root = open_owned_directory(appdir, revision);
+	if (root == -1)
+		return false;
+	bool ok = parse_installed_manifest(root, m) && validate_extracted(root, m);
+	close(root);
+	return ok;
+}
+
+static bool
 installed_root(const char *appdir, char root[PATH_MAX], Manifest *m)
 {
-	char current[32], previous[32], path[PATH_MAX];
-	struct stat st;
-	if (lstat(appdir, &st) == -1 || !S_ISDIR(st.st_mode) || st.st_uid != 0 ||
-	    (st.st_mode & 022) != 0 || !read_selection(appdir, current, previous) ||
-	    snprintf(root, PATH_MAX, "%s/%s", appdir, current) >= PATH_MAX ||
-	    lstat(root, &st) == -1 || !S_ISDIR(st.st_mode) || st.st_uid != 0 ||
-	    (st.st_mode & 022) != 0 ||
-	    snprintf(path, sizeof(path), "%s/manifest.json", root) >= (int)sizeof(path) ||
-	    !parse_manifest_file(path, m) || !validate_extracted(root, m))
+	char current[32], previous[32];
+	int fd = open_owned_directory(AT_FDCWD, appdir);
+	if (fd == -1)
 		return false;
-	return true;
+	bool ok = read_selection_at(fd, current, previous) &&
+	    read_deployment(fd, current, m) &&
+	    snprintf(root, PATH_MAX, "%s/%s", appdir, current) < PATH_MAX;
+	close(fd);
+	return ok;
 }
 
 /* IDs cannot contain '_', so replacing only '.' keeps every jail name distinct. */
@@ -1221,14 +1263,23 @@ prepare_state(const char *id, const struct passwd *pw, const char *root,
 	    snprintf(source, PATH_MAX, "%s/%s", parent, id) >= PATH_MAX ||
 	    snprintf(target, PATH_MAX, "%s/.fba-state", root) >= PATH_MAX)
 		return false;
-	if (lstat(source, &st) == -1) {
-		if (errno != ENOENT || !create_directory(source, 0700) ||
-		    chown(source, pw->pw_uid, pw->pw_gid) == -1)
+	int fd = open(source, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd == -1 && errno == ENOENT) {
+		if (!create_directory(source, 0700))
 			return false;
+		fd = open_owned_directory(AT_FDCWD, source);
+		if (fd == -1)
+			return false;
+		if (fchown(fd, pw->pw_uid, pw->pw_gid) == -1) {
+			close(fd);
+			return false;
+		}
 	}
-	if (lstat(source, &st) == -1 || !S_ISDIR(st.st_mode) ||
-	    st.st_uid != pw->pw_uid || (st.st_mode & 077) != 0 ||
-	    !ensure_directory(target, 0755)) {
+	bool safe = fd >= 0 && fstat(fd, &st) == 0 &&
+	    st.st_uid == pw->pw_uid && (st.st_mode & 077) == 0;
+	if (fd >= 0)
+		close(fd);
+	if (!safe || !ensure_directory(target, 0755)) {
 		fprintf(stderr, "App data or state mountpoint has unsafe ownership or permissions\n");
 		return false;
 	}
@@ -1352,7 +1403,7 @@ install_bundle(const char *filename, const char *publisher, const char *signatur
 	}
 	if (snprintf(root, sizeof(root), "%s/root", staging) >= (int)sizeof(root) ||
 	    !create_directory(root, 0755) || !extract_archive(bundlefd, root) ||
-	    !validate_extracted(root, &m) || !write_publisher(staging, publisher)) {
+	    !validate_staging(root, &m) || !write_publisher(staging, publisher)) {
 		nftw(staging, remove_entry, 32, FTW_DEPTH | FTW_PHYS | FTW_MOUNT);
 		goto done;
 	}
@@ -1407,7 +1458,7 @@ update_bundle(const char *filename, const char *publisher, const char *signature
 		staging[0] = '\0';
 		goto done;
 	}
-	if (!extract_archive(fd, staging) || !validate_extracted(staging, &m) ||
+	if (!extract_archive(fd, staging) || !validate_staging(staging, &m) ||
 	    chmod(staging, 0755) == -1 || interrupted ||
 	    !write_selection(appdir, strrchr(staging, '/') + 1, current))
 		goto done;
@@ -1440,15 +1491,16 @@ rollback_app(const char *id)
 	if (!valid_id(id) ||
 	    snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, id) >= (int)sizeof(appdir) ||
 	    !installed_root(appdir, root, &m) || strcmp(m.id, id) != 0 ||
-	    !app_idle(appdir, id) || !read_selection(appdir, current, previous) || previous[0] == '\0' ||
-	    snprintf(root, sizeof(root), "%s/%s", appdir, previous) >= (int)sizeof(root)) {
+	    !app_idle(appdir, id) || !read_selection(appdir, current, previous) || previous[0] == '\0') {
 		fprintf(stderr, "No valid previous deployment is available\n");
 		return EX_NOINPUT;
 	}
-	char manifest_path[PATH_MAX];
-	if (snprintf(manifest_path, sizeof(manifest_path), "%s/manifest.json", root) >=
-	    (int)sizeof(manifest_path) || !parse_manifest_file(manifest_path, &m) ||
-	    strcmp(m.id, id) != 0 || !runtime_matches(&m) || !validate_extracted(root, &m) ||
+	int fd = open_owned_directory(AT_FDCWD, appdir);
+	if (fd == -1)
+		return EX_DATAERR;
+	bool valid = read_deployment(fd, previous, &m);
+	close(fd);
+	if (!valid || strcmp(m.id, id) != 0 || !runtime_matches(&m) ||
 	    !write_selection(appdir, previous, current))
 		return EX_DATAERR;
 	if (!write_launcher(appdir, &m))
@@ -1716,9 +1768,8 @@ run_app(const char *id, const char *username, const char *gui_token)
 		return EX_USAGE;
 	}
 	if (snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, id) >= (int)sizeof(appdir) ||
-	    !installed_root(appdir, root, &m) ||
-	    strcmp(id, m.id) != 0 || !app_idle(appdir, id) || !runtime_matches(&m) ||
-	    !validate_extracted(root, &m)) {
+	    !installed_root(appdir, root, &m) || strcmp(id, m.id) != 0 ||
+	    !app_idle(appdir, id) || !runtime_matches(&m)) {
 		fprintf(stderr, "App is not installed or its image is invalid\n");
 		return EX_NOINPUT;
 	}

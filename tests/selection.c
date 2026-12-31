@@ -57,7 +57,18 @@ int main(void)
 	replace_selection(target, valid, sizeof(valid) - 1);
 	assert(symlink("target", path) == 0);
 	assert(!read_selection(directory, current, previous));
-	assert(unlink(path) == 0 && unlink(target) == 0 && rmdir(directory) == 0);
+	assert(unlink(path) == 0 && unlink(target) == 0);
+
+	char root[PATH_MAX];
+	assert(snprintf(target, sizeof(target), "%s/root", directory) < (int)sizeof(target));
+	assert(symlink("/etc", target) == 0);
+	Manifest manifest;
+	assert(!installed_root(directory, root, &manifest));
+	assert(unlink(target) == 0 && mkdir(target, 0755) == 0);
+	assert(snprintf(path, sizeof(path), "%s/root/manifest.json", directory) < (int)sizeof(path));
+	assert(symlink("/etc/passwd", path) == 0);
+	assert(!installed_root(directory, root, &manifest));
+	assert(unlink(path) == 0 && rmdir(target) == 0 && rmdir(directory) == 0);
 	puts("selection ownership, bounds and traversal checks passed");
 	return 0;
 }
