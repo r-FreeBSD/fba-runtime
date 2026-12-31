@@ -78,7 +78,7 @@ export_launcher(const char *id)
 	Manifest m;
 	if (geteuid() != 0)
 		return EX_NOPERM;
-	int lock = lock_database();
+	int lock = lock_installed_app(id);
 	if (lock == -1)
 		return EX_TEMPFAIL;
 	bool ok = valid_id(id) && snprintf(appdir, PATH_MAX, "%s/%s", FBA_DB, id) < PATH_MAX &&

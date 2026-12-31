@@ -171,8 +171,8 @@ fba list
 fba run org.r-freebsd.HelloGo
 ```
 
-FBA currently runs one app at a time. Close it before starting another app or
-changing an installed app. For a new version of your own unsigned development
+You can run several apps at once, with one running copy of each. Close an app
+before changing its installation. For a new version of your own unsigned development
 sample, the administrator can run:
 
 ```sh
@@ -205,9 +205,9 @@ administrative action after backup.
 | Build refuses root | Return to your ordinary account before `fba build`. |
 | Compiler is missing | Install the build dependency named in that language's walkthrough. |
 | Launch authorization is denied | Ask the administrator to check the account-specific doas rule. |
-| Release or architecture does not match | Rebuild for the exact target FreeBSD release and architecture. |
+| Release or architecture does not match | Use a host with the same architecture and major version, at the bundle's release or later, or rebuild the bundle on your release. |
 | An internet-enabled app refuses launch | Keep it offline or have the administrator review the existing policy against NETWORK.md. |
 | GPU unavailable or `llvmpipe` | The app is using software graphics; a GPU permission alone does not establish hardware support. |
-| An interrupted app left resources behind | Stop and ask the administrator to follow the [recovery instructions](../README.md#failure-and-recovery). Do not delete mounted app directories or flush the host firewall. |
+| An app was interrupted by a crash or power loss | Launch it again; FBA cleans up its own leftovers first. If it reports that administrator recovery is required, stop and ask the administrator to follow the [recovery instructions](../README.md#failure-and-recovery). Do not delete mounted app directories or flush the host firewall. |
 
 See the [security model](SECURITY.md) for remaining limits.

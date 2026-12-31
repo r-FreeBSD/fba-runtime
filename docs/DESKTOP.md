@@ -74,8 +74,9 @@ monitors them; failure closes the app. Native parent-death supervision terminate
 the privileged helper and ordinary desktop children if the frontend dies. A
 private lifetime pipe also cancels the helper during failed setup. Graceful
 cleanup removes the jail, mounts, owned epair/PF child rules and private devfs
-rules. Killing the privileged helper with SIGKILL or crashing the host can still
-require administrator recovery as described in NETWORK.md.
+rules. On cancellation the app gets SIGTERM and 5 seconds to finish while its display
+and file dialogs stay available. After a killed helper or host crash, the next
+launch cleans up the recorded session; see [BACKEND.md](BACKEND.md).
 
 `nested-x11` remains available for existing bundles through a dedicated Xephyr
 server and private cookie/proxy. It retains X11's broader protocol attack surface;

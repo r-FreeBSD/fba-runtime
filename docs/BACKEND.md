@@ -39,8 +39,8 @@ Runtime metadata is under `/var/db/fba/appjail`, separate from AppJail's normal
 data. Each launch creates a fresh empty AppJail session at
 `jails/fba_<app-name>`, then mounts the selected FBA image at its `jail` directory.
 Only that run's device and state mounts are attached. Existing session metadata
-or a conflicting live jail causes refusal, not takeover. FBA's operation lock
-continues to serialize lifecycle operations.
+or a conflicting live jail causes refusal, not takeover. A lock for
+each app serializes its lifecycle operations; different apps run independently.
 
 On exit, AppJail stops the jail, FBA removes its scoped network/device/state
 resources and image mount, then removes the owned ephemeral metadata. The
@@ -73,6 +73,21 @@ It never silently migrates an existing policy; see [NETWORK.md](NETWORK.md).
 
 ## Recovery and qualification
 
+Before creating anything, FBA writes a record for the launch to
+`/var/db/fba/sessions/fba_<app-name>`, and removes it after a clean exit. When the
+next launch, update, rollback, uninstall or permission change finds a record and
+the jail has no processes, it stops the empty jail and removes the recorded
+epair and PF child anchor, the session's own device and state mounts, its image
+mount and its metadata. Each item must match what that launch would have created;
+anything unexpected is left in place and the operation is refused. FBA keeps the
+record and address reserved if the run was interrupted during interface creation
+or the firewall cannot confirm cleanup. A session
+without a record, or an app still running without its launcher, is never removed
+automatically. A crash can also leave an unused private devfs ruleset, which is
+inert and disappears at reboot.
+
+For the remaining cases, recover by hand. A `.` in the app name becomes `_` in
+the jail name.
 Inspect the exact jail, `/var/db/fba/appjail/jails/fba_<app-name>`, mount table,
 private devfs rules and `fba/<jail-name>` PF anchor. Stop only the identified jail
 using FBA's private AppJail instance:

@@ -43,6 +43,7 @@
 #include <pwd.h>
 #include <grp.h>
 #include <sys/jail.h>
+#include <sys/user.h>
 #include <jail.h>
 
 #ifndef FBA_PREFIX
@@ -54,6 +55,7 @@
 #define MAX_MANIFEST (64 * 1024)
 #define MAX_ENTRIES 100000
 #define MAX_APP_OPEN_FILES 4096
+#define APP_STOP_SECONDS 5
 #define MAX_ARCHIVE_BYTES (1024ULL * 1024ULL * 1024ULL)
 
 typedef struct {
@@ -701,6 +703,44 @@ done:
 	return ok;
 }
 
+/* Accept only "MAJOR.MINOR-RELEASE[-pN]" or "MAJOR.MINOR-STABLE[-...]". */
+static bool
+parse_release(const char *text, unsigned long *major, unsigned long *minor, bool *stable)
+{
+	char *end;
+	if (!isdigit((unsigned char)*text))
+		return false;
+	*major = strtoul(text, &end, 10);
+	if (*end != '.' || !isdigit((unsigned char)end[1]))
+		return false;
+	*minor = strtoul(end + 1, &end, 10);
+	if (*major > 1000 || *minor > 1000)
+		return false;
+	*stable = strncmp(end, "-STABLE", 7) == 0;
+	if (!*stable && strncmp(end, "-RELEASE", 8) != 0)
+		return false;
+	end += *stable ? 7 : 8;
+	return *end == '\0' || *end == '-';
+}
+
+/*
+ * Bundles carry their own userland, so only the kernel ABI matters. FreeBSD keeps
+ * it backward compatible within a major version. Development branches make no
+ * such promise and still need an exact match.
+ */
+static bool
+release_compatible(const char *bundle, const char *host)
+{
+	unsigned long bundle_major, bundle_minor, host_major, host_minor;
+	bool bundle_stable, host_stable;
+	if (strcmp(bundle, host) == 0)
+		return true;
+	return parse_release(bundle, &bundle_major, &bundle_minor, &bundle_stable) &&
+	    parse_release(host, &host_major, &host_minor, &host_stable) &&
+	    bundle_major == host_major && (host_minor > bundle_minor ||
+	    (host_minor == bundle_minor && (host_stable || !bundle_stable)));
+}
+
 static bool
 runtime_matches(const Manifest *m)
 {
@@ -708,8 +748,8 @@ runtime_matches(const Manifest *m)
 	if (uname(&u) == -1)
 		return false;
 	if (strcmp(m->architecture, u.machine) != 0 ||
-	    strcmp(m->runtime_release, u.release) != 0) {
-		fprintf(stderr, "Bundle targets FreeBSD %s/%s; host is %s/%s\n",
+	    !release_compatible(m->runtime_release, u.release)) {
+		fprintf(stderr, "Bundle needs FreeBSD %s/%s or a later release of the same major version; host is %s/%s\n",
 		    m->runtime_release, m->architecture, u.release, u.machine);
 		return false;
 	}
@@ -762,11 +802,13 @@ ensure_directory(const char *path, mode_t mode)
 		}
 		return true;
 	}
-	if (errno != ENOENT || !create_directory(path, mode)) {
+	if (errno != ENOENT || (!create_directory(path, mode) && errno != EEXIST)) {
 		perror(path);
 		return false;
 	}
-	return true;
+	/* Another launch may have created it first; check whatever is there now. */
+	return lstat(path, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == 0 &&
+	    (st.st_mode & 022) == 0;
 }
 
 static bool
@@ -1117,11 +1159,30 @@ installed_root(const char *appdir, char root[PATH_MAX], Manifest *m)
 	return true;
 }
 
+/* IDs cannot contain '_', so replacing only '.' keeps every jail name distinct. */
+static bool
+app_jail_name(char *out, size_t size, const char *id)
+{
+	if (!valid_id(id) ||
+	    snprintf(out, size, "fba_%s", id + strlen("org.r-freebsd.")) >= (int)size)
+		return false;
+	for (char *p = out; *p; p++)
+		if (*p == '.')
+			*p = '_';
+	return true;
+}
+
+static bool recover_session(const char *appdir, const char *id, const char *jailname);
+
+/* The caller holds the app lock, so any remains belong to an interrupted run. */
 static bool
 app_idle(const char *appdir, const char *id)
 {
 	struct statfs *mounts;
 	char jailname[128];
+	if (!app_jail_name(jailname, sizeof(jailname), id) ||
+	    !recover_session(appdir, id, jailname))
+		return false;
 	int count = getmntinfo(&mounts, MNT_NOWAIT);
 	if (count <= 0)
 		return false;
@@ -1134,10 +1195,6 @@ app_idle(const char *appdir, const char *id)
 			return false;
 		}
 	}
-	snprintf(jailname, sizeof(jailname), "fba_%s", id + strlen("org.r-freebsd."));
-	for (char *p = jailname; *p; p++)
-		if (*p == '.' || *p == '-')
-			*p = '_';
 	if (jail_getid(jailname) != -1 || errno != ENOENT) {
 		fprintf(stderr, "App jail is active or jail state cannot be checked\n");
 		return false;
@@ -1178,24 +1235,83 @@ prepare_state(const char *id, const struct passwd *pw, const char *root,
 	return true;
 }
 
+/* Lock files are never removed, so every process always locks the same inode. */
 static int
-lock_database(void)
+open_lock(const char *name, int operation)
 {
 	struct stat st;
-	int fd;
-	if (!ensure_directory("/var/db/fba", 0755) || !ensure_directory(FBA_DB, 0755))
+	if (*name == '\0' || strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
+	    strchr(name, '/') != NULL) {
+		errno = EINVAL;
 		return -1;
-	fd = open("/var/db/fba/.lock", O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+	}
+	if (!ensure_directory("/var/db/fba", 0755))
+		return -1;
+	int parent = open("/var/db/fba", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (parent == -1)
+		return -1;
+	if (fstat(parent, &st) == -1 || st.st_uid != 0 || (st.st_mode & 022) != 0 ||
+	    (mkdirat(parent, "locks", 0700) == -1 && errno != EEXIST)) {
+		close(parent);
+		return -1;
+	}
+	int directory = openat(parent, "locks", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	close(parent);
+	if (directory == -1)
+		return -1;
+	if (fstat(directory, &st) == -1 || st.st_uid != 0 || (st.st_mode & 077) != 0) {
+		close(directory);
+		errno = EPERM;
+		return -1;
+	}
+	int fd = openat(directory, name, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+	close(directory);
 	if (fd == -1)
 		return -1;
 	if (fstat(fd, &st) == -1 || !S_ISREG(st.st_mode) || st.st_uid != 0 ||
-	    (st.st_mode & 077) != 0 || flock(fd, LOCK_EX | LOCK_NB) == -1) {
-		fprintf(stderr, "FBA database is unsafe or another operation is active\n");
+	    (st.st_mode & 077) != 0) {
 		close(fd);
+		errno = EPERM;
 		return -1;
 	}
-	/* shortcut: serialize launches and changes, use per-app locks for concurrent apps. */
+	if (flock(fd, operation) == -1) {
+		int saved_errno = errno;
+		close(fd);
+		errno = saved_errno;
+		return -1;
+	}
 	return fd;
+}
+
+/* Held for a whole launch or change. Closing it, or exiting, releases it. */
+static int
+lock_app(const char *id)
+{
+	char name[160];
+	if (!valid_id(id) || snprintf(name, sizeof(name), "app-%s", id) >= (int)sizeof(name)) {
+		fprintf(stderr, "Invalid app ID\n");
+		return -1;
+	}
+	int fd = open_lock(name, LOCK_EX | LOCK_NB);
+	if (fd == -1 && errno == EWOULDBLOCK)
+		fprintf(stderr, "%s is running or being changed; close it and try again\n", id);
+	else if (fd == -1)
+		fprintf(stderr, "Cannot lock %s: %s\n", id, strerror(errno));
+	return fd;
+}
+
+/* Do not create lock files for names that were never installed. */
+static int
+lock_installed_app(const char *id)
+{
+	char appdir[PATH_MAX];
+	struct stat st;
+	if (!valid_id(id) || snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, id) >= (int)sizeof(appdir) ||
+	    lstat(appdir, &st) == -1) {
+		fprintf(stderr, "App is not installed: %s\n", id);
+		return -1;
+	}
+	return lock_app(id);
 }
 
 static int remove_entry(const char *, const struct stat *, int, struct FTW *);
@@ -1215,10 +1331,10 @@ install_bundle(const char *filename, const char *publisher, const char *signatur
 		fprintf(stderr, "Install requires root; use the system authorization tool\n");
 		return EX_NOPERM;
 	}
-	if ((lockfd = lock_database()) == -1 ||
-	    (bundlefd = snapshot_bundle(filename)) == -1 ||
+	if ((bundlefd = snapshot_bundle(filename)) == -1 ||
 	    (publisher != NULL && !verify_bundle(bundlefd, publisher, signature)) ||
-	    !validate_archive(bundlefd, &m, &list) || !runtime_matches(&m))
+	    !validate_archive(bundlefd, &m, &list) || !runtime_matches(&m) ||
+	    (lockfd = lock_app(m.id)) == -1)
 		goto done;
 	if (!ensure_directory("/var/db/fba", 0755) ||
 	    !ensure_directory(FBA_DB, 0755))
@@ -1269,9 +1385,10 @@ update_bundle(const char *filename, const char *publisher, const char *signature
 	bool published = false;
 	if (geteuid() != 0)
 		return EX_NOPERM;
-	if ((lockfd = lock_database()) == -1 || (fd = snapshot_bundle(filename)) == -1 ||
+	if ((fd = snapshot_bundle(filename)) == -1 ||
 	    (publisher != NULL && !verify_bundle(fd, publisher, signature)) ||
-	    !validate_archive(fd, &m, &list) || !runtime_matches(&m))
+	    !validate_archive(fd, &m, &list) || !runtime_matches(&m) ||
+	    (lockfd = lock_app(m.id)) == -1)
 		goto done;
 	if (snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, m.id) >= (int)sizeof(appdir) ||
 	    !installed_root(appdir, root, &installed) || strcmp(installed.id, m.id) != 0 ||
@@ -1318,7 +1435,7 @@ rollback_app(const char *id)
 	Manifest m;
 	if (geteuid() != 0)
 		return EX_NOPERM;
-	if (lock_database() == -1)
+	if (lock_installed_app(id) == -1)
 		return EX_TEMPFAIL;
 	if (!valid_id(id) ||
 	    snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, id) >= (int)sizeof(appdir) ||
@@ -1358,7 +1475,7 @@ uninstall_app(const char *id)
 		fprintf(stderr, "Uninstall requires root; use the system authorization tool\n");
 		return EX_NOPERM;
 	}
-	if (lock_database() == -1)
+	if (lock_installed_app(id) == -1)
 		return EX_TEMPFAIL;
 	if (!valid_id(id) || snprintf(appdir, sizeof(appdir), "%s/%s", FBA_DB, id) >=
 	    (int)sizeof(appdir) || lstat(appdir, &st) == -1 || !S_ISDIR(st.st_mode) ||
@@ -1408,14 +1525,25 @@ list_apps(void)
 	return 0;
 }
 
+/* On cancellation, ask the child to stop and kill it only after the grace period. */
 static int
-wait_child(pid_t pid)
+wait_process(pid_t pid, time_t grace)
 {
 	int wstatus;
+	bool asked = false;
+	struct timespec started = { 0 };
 	for (;;) {
 		desktop_cancelled();
-		if (interrupted)
-			kill(pid, SIGKILL);
+		if (interrupted) {
+			struct timespec now;
+			clock_gettime(CLOCK_MONOTONIC, &now);
+			if (grace > 0 && !asked) {
+				kill(pid, SIGTERM);
+				started = now;
+				asked = true;
+			} else if (grace == 0 || now.tv_sec - started.tv_sec >= grace)
+				kill(pid, SIGKILL);
+		}
 		pid_t result = waitpid(pid, &wstatus, WNOHANG);
 		if (result == pid)
 			break;
@@ -1429,6 +1557,12 @@ wait_child(pid_t pid)
 	if (WIFSIGNALED(wstatus))
 		return 128 + WTERMSIG(wstatus);
 	return -1;
+}
+
+static int
+wait_child(pid_t pid)
+{
+	return wait_process(pid, 0);
 }
 
 static int
@@ -1482,12 +1616,15 @@ run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gi
 			perror("limit sandbox file descriptors");
 			_exit(EX_OSERR);
 		}
+		/* A stop request that arrived before exec must not be lost to our handler. */
+		if (interrupted)
+			_exit(128 + interrupted);
 		char *argv[] = { (char *)m->command, NULL };
 		execve(m->command, argv, envp);
 		perror(m->command);
 		_exit(EX_UNAVAILABLE);
 	}
-	return wait_child(pid);
+	return wait_process(pid, APP_STOP_SECONDS);
 }
 
 static bool
@@ -1547,6 +1684,10 @@ prepare_gui(const char *root, const char *state, const char *token, uid_t uid, c
 	return true;
 }
 
+enum NetworkPhase { NETWORK_RESERVED, NETWORK_CREATING, NETWORK_TAGGED };
+static bool record_session(const char *, const char *, int, enum NetworkPhase);
+static bool read_recorded_leases(bool *);
+
 #include "permissions.h"
 #include "access.h"
 #include "backend.h"
@@ -1558,7 +1699,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 	char jailname[128];
 	Manifest m;
 	struct passwd *pw;
-	bool mounted = false;
+	bool mounted = false, clean = true;
 	char state_source[PATH_MAX], state_target[PATH_MAX], device_target[PATH_MAX] = "", device_ruleset[16] = "";
 	int exit_code = EX_SOFTWARE, jid = -1;
 	AppNetwork net = { 0 };
@@ -1568,7 +1709,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 		fprintf(stderr, "Run requires root; use the system authorization tool\n");
 		return EX_NOPERM;
 	}
-	if (lock_database() == -1)
+	if (lock_installed_app(id) == -1)
 		return EX_TEMPFAIL;
 	if (!valid_id(id) || (pw = getpwnam(username)) == NULL || pw->pw_uid == 0) {
 		fprintf(stderr, "Choose an existing unprivileged user account\n");
@@ -1587,18 +1728,19 @@ run_app(const char *id, const char *username, const char *gui_token)
 		return EX_DATAERR;
 	}
 	restrict_permissions(&m, denied);
-	if (snprintf(jailname, sizeof(jailname), "fba_%s", id + strlen("org.r-freebsd.")) >=
-	    (int)sizeof(jailname))
+	if (!app_jail_name(jailname, sizeof(jailname), id))
 		return EX_USAGE;
-	for (char *p = jailname; *p; p++)
-		if (*p == '.' || *p == '-')
-			*p = '_';
 	if (m.gui != (gui_token != NULL)) {
 		fprintf(stderr, "GUI apps require ordinary-user fba run and a dedicated nested display\n");
 		return EX_USAGE;
 	}
-	if (m.network && !network_preflight(&net, jailname))
+	if (m.network && !network_preflight(&net, jailname, id))
 		return EX_UNAVAILABLE;
+	if (!m.network && !record_session(jailname, id, -1, NETWORK_RESERVED)) {
+		fprintf(stderr, "Could not record the app session\n");
+		network_stop(&net);
+		return EX_IOERR;
+	}
 	if (!backend_prepare(&backend, jailname, root)) goto cleanup;
 	strlcpy(root, backend.root, sizeof(root));
 	if (!prepare_state(id, pw, root, state_source, state_target))
@@ -1627,7 +1769,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 	mounted = true;
 	if (run_command(mount_argv[0], mount_argv, NULL) != 0)
 		goto cleanup;
-	if (m.network && !network_start(&net, root)) {
+	if (m.network && !network_start(&net, root, jailname, id)) {
 		fprintf(stderr, "Could not prepare the isolated app network\n");
 		goto cleanup;
 	}
@@ -1702,6 +1844,7 @@ cleanup:
 	if (!network_stop(&net)) {
 		fprintf(stderr, "FBA network cleanup failed; administrator recovery required\n");
 		exit_code = EX_OSERR;
+		clean = false;
 	}
 	if (device_target[0]) {
 		interrupted = 0;
@@ -1720,6 +1863,7 @@ cleanup:
 			if (run_command(umount_argv[0], umount_argv, NULL) != 0) {
 				fprintf(stderr, "App resource remains mounted: %s\n", mounts[i].f_mntonname);
 				exit_code = EX_OSERR;
+				clean = false;
 			}
 		}
 	}
@@ -1738,6 +1882,12 @@ cleanup:
 	}
 	if (!backend_release(&backend)) {
 		fprintf(stderr, "AppJail image mount or metadata remains; administrator recovery required\n");
+		exit_code = EX_OSERR;
+		clean = false;
+	}
+	/* Keep the record after a failed cleanup so the next launch can retry it. */
+	if (clean && !forget_session(jailname)) {
+		fprintf(stderr, "Could not remove the app session record\n");
 		exit_code = EX_OSERR;
 	}
 	return exit_code < 0 ? EX_SOFTWARE : exit_code;

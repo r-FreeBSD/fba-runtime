@@ -14,6 +14,7 @@ import shlex
 import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -59,7 +60,7 @@ class RuntimeTests(unittest.TestCase):
         return path
 
     def clean_app(self, appdir):
-        jailname = "fba_" + self.id.removeprefix("org.r-freebsd.").replace(".", "_").replace("-", "_")
+        jailname = "fba_" + appdir.name.removeprefix("org.r-freebsd.").replace(".", "_")
         subprocess.run(["/usr/sbin/jail", "-r", jailname], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=10)
         backend = Path("/var/db/fba/appjail/jails") / jailname
@@ -70,6 +71,7 @@ class RuntimeTests(unittest.TestCase):
                 subprocess.run(["/sbin/umount", target], check=True, timeout=10)
         if backend.exists():
             shutil.rmtree(backend)
+        Path("/var/db/fba/sessions", jailname).unlink(missing_ok=True)
         if appdir.exists():
             shutil.rmtree(appdir)
 
@@ -459,6 +461,85 @@ class RuntimeTests(unittest.TestCase):
             subprocess.run(["umount", str(mounted)], check=True)
         self.cli("uninstall", self.id)
 
+    def start_app(self, app_id, expected="jailed=1"):
+        process = subprocess.Popen([str(FBA), "run", "--user", "nobody", app_id],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: process.kill() if process.poll() is None else None)
+        with selectors.DefaultSelector() as selector:
+            selector.register(process.stdout, selectors.EVENT_READ)
+            self.assertTrue(selector.select(timeout=30), "jailed app did not start")
+            self.assertIn(expected, process.stdout.readline())
+        return process
+
+    @unittest.skipUnless(PRIVILEGED, "requires disposable FreeBSD VM")
+    def test_apps_run_together_stop_cleanly_and_recover_after_a_crash(self):
+        # These two IDs differ only in the separator that jail names used to discard.
+        ids = [self.id + ".two", self.id + "-two"]
+        probe = self.work / "probe"
+        subprocess.run(["cc", "-static", "-DFBA_TEST_GRACEFUL", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-o", str(probe), str(ROOT / "tests/probe.c")], check=True)
+        data = Path("/var/db/fba/data") / str(pwd.getpwnam("nobody").pw_uid)
+        for app_id in ids:
+            appdir = Path("/var/db/fba/apps") / app_id
+            self.assertFalse(appdir.exists())
+            self.assertFalse((data / app_id).exists())
+            self.addCleanup(lambda path=data / app_id: shutil.rmtree(path) if path.exists() else None)
+            self.addCleanup(self.clean_app, appdir)
+            self.cli("install", "--allow-unsigned",
+                     self.bundle(manifest=dict(self.manifest, id=app_id), probe=probe.read_bytes()))
+        rulesets = lambda: set(subprocess.check_output(["devfs", "rule", "showsets"], text=True).split())
+        snapshot = lambda: [subprocess.check_output(command) for command in
+                            (["mount", "-p"], ["jls", "-n"], ["ifconfig", "-l"])]
+        before, sets_before = snapshot(), rulesets()
+
+        running = [self.start_app(app_id) for app_id in ids]
+        self.assertIn("close it and try again",
+                      self.cli("run", "--user", "nobody", ids[0], success=False).stderr)
+        self.cli("uninstall", ids[1], success=False)
+        for process, app_id in zip(running, ids):
+            process.send_signal(signal.SIGTERM)
+            stdout, stderr = process.communicate(timeout=30)
+            self.assertEqual(process.returncode, 128 + signal.SIGTERM, stdout + stderr)
+            self.assertEqual((data / app_id / "stopped").read_text(), "saved\n")
+        self.assertEqual(before, snapshot())
+        self.assertEqual(sets_before, rulesets())
+
+        # Kill the launcher itself, as the kernel would when memory runs out.
+        crashed = self.start_app(ids[0])
+        crashed.kill()
+        crashed.wait(timeout=10)  # The surviving app still holds the output pipes open.
+        self.assertIn("still running without its launcher",
+                      self.cli("run", "--user", "nobody", ids[0], success=False).stderr)
+        jailname = "fba_" + ids[0].removeprefix("org.r-freebsd.").replace(".", "_")
+        subprocess.run(["pkill", "-KILL", "-j", jailname, "."], check=True)
+        for _ in range(50):
+            if subprocess.run(["pgrep", "-j", jailname, "."], stdout=subprocess.DEVNULL).returncode: break
+            time.sleep(0.1)
+        crashed.stdout.close()
+        crashed.stderr.close()
+        result = self.cli("app-permissions", ids[0])
+        self.cli("uninstall", ids[0])
+        self.assertIn("Console", result.stdout)
+        self.assertEqual(before, snapshot())
+        self.assertFalse(Path("/var/db/fba/sessions", jailname).exists())
+        # An unmounted ruleset is inert; only a crash leaves one until reboot.
+        for ruleset in rulesets() - sets_before:
+            subprocess.run(["devfs", "rule", "-s", ruleset, "delset"], check=True)
+        journal = Path("/var/db/fba/sessions", "fba_" + ids[1].removeprefix("org.r-freebsd."))
+        self.assertFalse(journal.exists())
+        self.addCleanup(journal.unlink, missing_ok=True)
+        phases = [("1", "App session ownership cannot be established")]
+        if not Path("/dev/pf").exists():
+            phases.append(("2", "Could not clean up an interrupted run"))
+        for phase, message in phases:
+            record = f"fba-session-2 {ids[1]} 0 {phase}\n"
+            journal.write_text(record)
+            self.assertIn(message, self.cli("uninstall", ids[1], success=False).stderr)
+            self.assertEqual(journal.read_text(), record)
+            self.assertEqual(before, snapshot())
+        journal.unlink()
+        self.cli("uninstall", ids[1])
+
     def test_relative_bundle_and_info(self):
         bundle = self.bundle()
         self.assertIn(self.id, self.cli("info", bundle.name, cwd=self.work).stdout)
@@ -702,11 +783,66 @@ class RuntimeTests(unittest.TestCase):
                     self.assertTrue(selector.select(timeout=14))
                     self.assertIn("dns=ok", process.stdout.readline())
                 process.send_signal(signal.SIGTERM)
-                stdout, stderr = process.communicate(timeout=10)
+                stdout, stderr = process.communicate(timeout=20)
                 self.assertEqual(process.returncode, 143, stdout + stderr)
             self.assertEqual(before, [subprocess.check_output(command) for command in snapshots])
             self.assertEqual(config, pfconf.read_bytes() if pfconf.exists() else None)
         self.cli("uninstall", self.id)
+
+    @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_NETWORK") == "1",
+                         "requires administrator-provisioned disposable PF fixture")
+    def test_online_apps_run_together_and_recover_independently(self):
+        ids = [self.id + ".one", self.id + ".two"]
+        probe = self.work / "network-probe"
+        subprocess.run(["cc", "-static", "-O2", "-Wall", "-Wextra", "-Werror", "-DFBA_TEST_SLEEP",
+                        "-o", str(probe), str(ROOT / "tests/network-probe.c")], check=True)
+        self.manifest["permissions"]["network"] = True
+        data = Path("/var/db/fba/data") / str(pwd.getpwnam("nobody").pw_uid)
+        for app_id in ids:
+            appdir = Path("/var/db/fba/apps") / app_id
+            self.assertFalse(appdir.exists())
+            self.assertFalse((data / app_id).exists())
+            self.addCleanup(lambda path=data / app_id: shutil.rmtree(path) if path.exists() else None)
+            self.addCleanup(self.clean_app, appdir)
+            self.cli("install", "--allow-unsigned",
+                     self.bundle(manifest=dict(self.manifest, id=app_id), probe=probe.read_bytes()))
+        jails = ["fba_" + app_id.removeprefix("org.r-freebsd.").replace(".", "_") for app_id in ids]
+        snapshot = lambda: [subprocess.check_output(command) for command in
+                            (["pfctl", "-sr"], ["pfctl", "-sn"], ["ifconfig", "-l"], ["jls", "-n"])]
+        rulesets = lambda: set(subprocess.check_output(["devfs", "rule", "showsets"], text=True).split())
+        before, sets_before = snapshot(), rulesets()
+
+        def stop(process):
+            process.send_signal(signal.SIGTERM)
+            stdout, stderr = process.communicate(timeout=30)
+            self.assertEqual(process.returncode, 128 + signal.SIGTERM, stdout + stderr)
+
+        for process in [self.start_app(app_id, "dns=ok public-tcp=ok") for app_id in ids]:
+            stop(process)
+        self.assertEqual(before, snapshot())
+
+        # A crashed app keeps its address; another app must still get online.
+        crashed = self.start_app(ids[0], "dns=ok public-tcp=ok")
+        crashed.kill()
+        crashed.wait(timeout=10)
+        other = self.start_app(ids[1], "dns=ok public-tcp=ok")
+        subprocess.run(["pkill", "-KILL", "-j", jails[0], "."], check=True)
+        time.sleep(1)
+        crashed.stdout.close()
+        crashed.stderr.close()
+        # Interrupted cleanup: the interface is already gone, but its rules remain.
+        for name in subprocess.check_output(["ifconfig", "-l"], text=True).split():
+            if name.startswith("epair") and "description: fba:" + jails[0] + "\n" in subprocess.check_output(["ifconfig", name], text=True):
+                subprocess.run(["ifconfig", name, "destroy"], check=True)
+        self.assertTrue(subprocess.check_output(["pfctl", "-a", "fba/" + jails[0], "-sr"]))
+        stop(self.start_app(ids[0], "dns=ok public-tcp=ok"))
+        self.assertIsNone(other.poll(), "recovering one app disturbed another")
+        stop(other)
+        self.assertEqual(before, snapshot())
+        for ruleset in rulesets() - sets_before:
+            subprocess.run(["devfs", "rule", "-s", ruleset, "delset"], check=True)
+        for app_id in ids:
+            self.cli("uninstall", app_id)
 
     @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_FIREWALL_POLICY") == "1",
                          "requires explicitly provisioned, disposable policy-reload fixture")
@@ -794,7 +930,7 @@ class RuntimeTests(unittest.TestCase):
                     self.cli("run", "--user", "nobody", self.id, success=False)
                     self.assertEqual(subprocess.check_output(["pfctl", "-a", "*", "-sr"]), rules)
                     self.assertEqual(unrelated, ssh_states())
-            with self.subTest(refused="existing state in the reserved address lease"):
+            with self.subTest(preserved="existing state for an app address"):
                 import socket
                 load()
                 subprocess.run(["ifconfig", "lo0", "inet", "10.253.0.2/32", "alias"], check=True)
@@ -811,8 +947,9 @@ class RuntimeTests(unittest.TestCase):
                                       if b"10.253.0.2:" in line)
                     states = reserved_states()
                     self.assertTrue(states)
-                    result = self.cli("run", "--user", "nobody", self.id, success=False)
-                    self.assertIn("no stale FBA states", result.stderr)
+                    # The app takes the next free address and never touches these states.
+                    result = self.cli("run", "--user", "nobody", self.id)
+                    self.assertEqual(result.stdout.strip(), "tcp=1 dns-udp=1")
                     self.assertEqual(reserved_states(), states)
                     self.assertEqual(unrelated, ssh_states())
                 finally:
@@ -919,7 +1056,7 @@ class RuntimeTests(unittest.TestCase):
         self.cli("update", "--allow-unsigned", updated, success=False)
         self.cli("rollback", self.id, success=False)
         process.send_signal(signal.SIGTERM)
-        stdout, stderr = process.communicate(timeout=10)
+        stdout, stderr = process.communicate(timeout=20)
         self.assertEqual(process.returncode, 128 + signal.SIGTERM, stdout + stderr)
         self.cli("rollback", self.id)
         self.cli("run", "--user", account, self.id)

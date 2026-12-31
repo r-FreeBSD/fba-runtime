@@ -37,7 +37,8 @@ jail membership, closed inherited extra descriptors, hidden host sentinel and PF
 device, protected image, unavailable host loopback, writable private home,
 state retained across update/rollback/uninstall, signature failures and publisher
 pinning, authorization failures/spoofing, invalid update, operation locking,
-SIGTERM teardown, and unchanged mounts/jails/interfaces/forwarding at completion.
+SIGTERM teardown and its grace period, two apps running together, recovery after
+a killed launcher, and unchanged mounts/jails/interfaces/forwarding at completion.
 Never run privileged tests on a workstation or a shared jail host.
 
 The runtime's normal SIGINT/SIGTERM/SIGHUP cleanup differs from abrupt process

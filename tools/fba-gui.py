@@ -16,6 +16,7 @@ import tempfile
 import time
 
 PREFIX = Path(__file__).resolve().parent.parent
+STOP_SECONDS = 30  # The helper gives the app 5 seconds, then removes its jail.
 
 
 def stop(process):
@@ -118,10 +119,16 @@ def proxy_bus(address, path, accessibility=False, notifications=True, a11y_statu
         raise
 
 
-def has_render_node():
-    for path in sorted(Path("/dev/dri").glob("renderD*")):
+def has_render_node(dev=Path("/dev")):
+    for path in sorted((dev / "dri").glob("renderD*")):
         if re.fullmatch(r"renderD[0-9]+", path.name):
+            number = path.name.removeprefix("renderD")
             try:
+                # drm-kmod publishes each render node as an alias of drm/<number>.
+                if path.is_symlink():
+                    if os.readlink(path) != "../drm/" + number:
+                        continue
+                    path = dev / "drm" / number
                 fd = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
             except OSError:
                 continue
@@ -144,6 +151,7 @@ def launch(app_id, desktop=False):
     compositor_work = None
     token = secrets.token_hex(16)
     state = Path("/var/db/fba/data") / str(os.getuid()) / app_id
+    running = False
     previous_umask = os.umask(0o077)
     try:
         if desktop:
@@ -154,6 +162,7 @@ def launch(app_id, desktop=False):
         helper = subprocess.Popen([*command, token, app_id], stdout=subprocess.PIPE)
         # Policy arrives from the locked, authorized helper before any image code runs.
         policy = session_config(helper, app_id)
+        running = True
         session = state / (("session-" if policy["wayland"] else "x11-") + token)
         session.mkdir(mode=0o700)
         if policy["wayland"]:
@@ -228,6 +237,15 @@ def launch(app_id, desktop=False):
     finally:
         if helper is not None and helper.stdout is not None:
             helper.stdout.close()
+        if running:
+            # The closed pipe asks the helper to stop the app. Keep its display and
+            # file dialogs alive meanwhile so it can save its work.
+            for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                signal.signal(number, signal.SIG_IGN)
+            try:
+                helper.wait(timeout=STOP_SECONDS)
+            except subprocess.TimeoutExpired:
+                print("The app is taking too long to stop; closing its display", file=sys.stderr)
         for process in reversed(processes):
             stop(process)
         if helper is not None and helper.poll() is None:

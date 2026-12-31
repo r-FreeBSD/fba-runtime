@@ -32,6 +32,25 @@ class GuiBoundaryTests(unittest.TestCase):
 
 
 class DesktopPolicyTests(unittest.TestCase):
+    def test_render_nodes_follow_only_their_own_drm_alias(self):
+        with tempfile.TemporaryDirectory() as work:
+            dev = Path(work)
+            (dev / "dri").mkdir()
+            (dev / "drm").mkdir()
+            (dev / "drm/0").touch()
+            node = dev / "dri/renderD128"
+            self.assertFalse(gui.has_render_node(dev))
+            node.symlink_to("../drm/128")
+            self.assertFalse(gui.has_render_node(dev))
+            (dev / "drm/128").touch()
+            self.assertTrue(gui.has_render_node(dev))
+            node.unlink()
+            node.symlink_to("../drm/0")
+            self.assertFalse(gui.has_render_node(dev))
+            node.unlink()
+            node.touch()
+            self.assertTrue(gui.has_render_node(dev))
+
     def test_policy_comes_from_the_authorized_helper_and_is_strictly_typed(self):
         import io, json
         policy = {"id": "org.r-freebsd.Test", "uid": gui.os.getuid(),
