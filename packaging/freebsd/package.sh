@@ -29,6 +29,7 @@ printf '}\n' >> "$work/manifest"
 cat > "$work/plist" <<'PLIST'
 @(root,wheel,0555) bin/fba
 @(root,wheel,0555) libexec/fba-run-helper
+@(root,wheel,0555) libexec/fba-permissions-helper
 @(root,wheel,0555) libexec/fba-session-child
 @(root,wheel) libexec/fba-appjail/bin/appjail
 @(root,wheel) libexec/fba-appjail/share/appjail
@@ -37,6 +38,7 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) libexec/fba-build.py
 @(root,wheel,0444) libexec/fba-gui.py
 @(root,wheel,0444) libexec/fba-portal.py
+@(root,wheel,0444) libexec/fba-about.py
 @(root,wheel,0444) share/doc/fba-runtime/README.md
 @(root,wheel,0444) share/doc/fba-runtime/BUNDLES.md
 @(root,wheel,0444) share/doc/fba-runtime/NETWORK.md
