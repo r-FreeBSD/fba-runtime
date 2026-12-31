@@ -79,7 +79,9 @@ next launch, update, rollback, uninstall or permission change finds a record and
 the jail has no processes, it stops the empty jail and removes the recorded
 epair and PF child anchor, the session's own device and state mounts, its image
 mount and its metadata. Each item must match what that launch would have created;
-anything unexpected is left in place and the operation is refused. A session
+anything unexpected is left in place and the operation is refused. FBA keeps the
+record and address reserved if the run was interrupted during interface creation
+or the firewall cannot confirm cleanup. A session
 without a record, or an app still running without its launcher, is never removed
 automatically. A crash can also leave an unused private devfs ruleset, which is
 inert and disappears at reboot.

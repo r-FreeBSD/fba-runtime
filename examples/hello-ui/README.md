@@ -18,7 +18,7 @@ user; only installation and jail lifecycle operations require authorization.
 As administrator, from the repository root:
 
 ```sh
-pkg install appjail libucl doas python3 xephyr socat xauth rust \
+pkg install appjail libucl doas polkit python3 xephyr socat xauth rust \
   sway xdg-dbus-proxy py312-pygobject gtk3 \
   mesa-dri mesa-libs wayland libxkbcommon
 make
@@ -109,18 +109,22 @@ Back in your ordinary desktop account:
 fba run org.r-freebsd.HelloUI
 ```
 
-To see the installed app's permissions, close Hello World and open its
-About window from a terminal:
+To change the installed app's permissions, close Hello World, then open
+its launcher's menu and choose **About**. In a desktop session with system
+D-Bus and a polkit authentication agent, switch **Internet access** off
+and authenticate in the desktop prompt. Start Hello World again and
+select **Check internet** to see that access is disabled. Switch it back
+on in About to restore the grant on the next launch.
+
+For a terminal walkthrough, open About with the following command and use
+the optional doas permission rule in `packaging/freebsd/doas.conf.sample`.
 
 ```sh
 fba about org.r-freebsd.HelloUI
 ```
 
-With the optional permission rule from `packaging/freebsd/doas.conf.sample`,
-switch **Internet access** off, authorize the change in the terminal, and
-launch Hello World again. **Check internet** shows that access is disabled.
-You can switch it back on for the next launch. The **Uninstall** button
-requires separate authorization and keeps saved greetings.
+The **Uninstall** button requires separate administrator authorization and
+keeps saved greetings.
 
 After native authorization, the ordinary-user frontend creates an isolated Sway
 compositor with Xwayland disabled. Only its private Wayland socket enters the

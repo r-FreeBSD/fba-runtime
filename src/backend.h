@@ -168,15 +168,15 @@ sync_sessions(void)
 }
 
 static bool
-record_session(const char *jailname, const char *id, int lease)
+record_session(const char *jailname, const char *id, int lease, enum NetworkPhase phase)
 {
 	char path[PATH_MAX], temp[PATH_MAX], data[256];
 	if (!ensure_directory(FBA_SESSIONS, 0700) ||
 	    snprintf(path, sizeof(path), FBA_SESSIONS "/%s", jailname) >= (int)sizeof(path) ||
 	    snprintf(temp, sizeof(temp), FBA_SESSIONS "/.new-XXXXXX") >= (int)sizeof(temp))
 		return false;
-	int length = snprintf(data, sizeof(data), "fba-session-1 %s %d\n", id, lease);
-	if (length >= (int)sizeof(data))
+	int length = snprintf(data, sizeof(data), "fba-session-2 %s %d %d\n", id, lease, phase);
+	if (length < 0 || length >= (int)sizeof(data))
 		return false;
 	int fd = mkstemp(temp);
 	if (fd == -1)
@@ -199,12 +199,93 @@ forget_session(const char *jailname)
 }
 
 /* A lease of -1 records a run without internet access. */
+typedef struct {
+	char id[128];
+	int lease;
+	enum NetworkPhase phase;
+} SessionRecord;
+
 static bool
-parse_session(const char *text, const char *id, int *lease)
+parse_session(const char *text, const char *jailname, SessionRecord *record)
 {
-	char recorded[128], extra;
-	return sscanf(text, "fba-session-1 %127s %d %c", recorded, lease, &extra) == 2 &&
-	    strcmp(recorded, id) == 0 && *lease >= -1 && *lease < FBA_LEASES;
+	char expected[128], extra;
+	int phase;
+	if (sscanf(text, "fba-session-2 %127s %d %d %c", record->id,
+	    &record->lease, &phase, &extra) != 3 ||
+	    !app_jail_name(expected, sizeof(expected), record->id) ||
+	    strcmp(expected, jailname) != 0 || record->lease < -1 || record->lease >= FBA_LEASES ||
+	    phase < NETWORK_RESERVED || phase > NETWORK_TAGGED ||
+	    (record->lease == -1 && phase != NETWORK_RESERVED))
+		return false;
+	record->phase = (enum NetworkPhase)phase;
+	return true;
+}
+
+/* Return zero for a cleanly removed record and minus one for uncertain state. */
+static int
+read_session(int directory, const char *jailname, SessionRecord *record)
+{
+	char data[256];
+	struct stat st;
+	int fd = openat(directory, jailname, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	if (fd == -1)
+		return errno == ENOENT ? 0 : -1;
+	bool valid = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0 &&
+	    (st.st_mode & 022) == 0 && st.st_size > 0 && st.st_size < (off_t)sizeof(data) &&
+	    read(fd, data, (size_t)st.st_size) == st.st_size;
+	close(fd);
+	if (!valid)
+		return -1;
+	data[st.st_size] = '\0';
+	return strlen(data) == (size_t)st.st_size && parse_session(data, jailname, record) ? 1 : -1;
+}
+
+static int
+open_sessions(void)
+{
+	struct stat st;
+	int fd = open(FBA_SESSIONS, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd >= 0 && (fstat(fd, &st) == -1 || st.st_uid != 0 || (st.st_mode & 077) != 0)) {
+		close(fd);
+		errno = EPERM;
+		return -1;
+	}
+	return fd;
+}
+
+/* An abandoned session reserves its address until it is safely recovered. */
+static bool
+read_recorded_leases(bool *recorded)
+{
+	int fd = open_sessions();
+	if (fd == -1)
+		return errno == ENOENT;
+	DIR *dir = fdopendir(fd);
+	if (dir == NULL) {
+		close(fd);
+		return false;
+	}
+	bool ok = true;
+	for (;;) {
+		errno = 0;
+		struct dirent *entry = readdir(dir);
+		if (entry == NULL) {
+			ok = errno == 0;
+			break;
+		}
+		if (entry->d_name[0] == '.')
+			continue;
+		SessionRecord record;
+		int status = read_session(fd, entry->d_name, &record);
+		if (status < 0) {
+			ok = false;
+			break;
+		}
+		if (status > 0 && record.lease >= 0)
+			recorded[record.lease] = true;
+	}
+	closedir(dir);
+	return ok;
 }
 
 /* Interface names are reused, so ownership comes from the description FBA sets. */
@@ -267,19 +348,18 @@ recover_network(const char *jailname, int lease)
 	int lock = lock_pf();
 	if (lock == -1)
 		return false;
-	/*
-	 * Launches choose addresses under this lock, so a held lease passed its checks
-	 * and this run left no states for it. Steps already done, or PF not being
-	 * loaded after a reboot, make pfctl fail; judge by what remains instead.
-	 */
-	if (!network_lease(&net, lease))
-		net.lease_lock = 0;
-	flush_network(&net);
-	/* Cancellation kills pfctl, so nothing it reported can be trusted. */
-	if (interrupted || anchor_occupied(jailname) == 1)
-		ok = false;
-	if (net.lease_lock > 0)
+	if (network_lease(&net, lease)) {
+		char *states = malloc(MAX_PF_OUTPUT);
+		char *list[] = { "/sbin/pfctl", "-ss", NULL };
+		flush_network(&net);
+		ok = ok && !interrupted && anchor_occupied(jailname) == 0 && states != NULL &&
+		    capture_command(list, states, MAX_PF_OUTPUT) &&
+		    !reserved_state_exists(states, net.guest_address);
+		free(states);
 		close(net.lease_lock);
+	} else {
+		ok = false;
+	}
 	close(lock);
 	return ok;
 }
@@ -321,25 +401,17 @@ recover_mounts(const char *appdir, const char *id, const AppBackend *backend)
 static bool
 recover_session(const char *appdir, const char *id, const char *jailname)
 {
-	char path[PATH_MAX], data[256];
-	struct stat st;
 	AppBackend backend = { .owned = true };
-	int lease;
-	if (snprintf(path, sizeof(path), FBA_SESSIONS "/%s", jailname) >= (int)sizeof(path))
-		return false;
-	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	SessionRecord record;
+	int fd = open_sessions();
 	if (fd == -1)
 		return errno == ENOENT;
-	bool valid = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0 &&
-	    (st.st_mode & 022) == 0 && st.st_size > 0 && st.st_size < (off_t)sizeof(data) &&
-	    read(fd, data, (size_t)st.st_size) == st.st_size;
+	int status = read_session(fd, jailname, &record);
 	close(fd);
-	if (valid) {
-		data[st.st_size] = '\0';
-		valid = strlen(data) == (size_t)st.st_size && parse_session(data, id, &lease);
-	}
-	if (!valid) {
-		fprintf(stderr, "App session record is invalid; administrator recovery required: %s\n", path);
+	if (status == 0)
+		return true;
+	if (status < 0 || strcmp(record.id, id) != 0 || record.phase == NETWORK_CREATING) {
+		fprintf(stderr, "App session ownership cannot be established; administrator recovery required: %s\n", jailname);
 		return false;
 	}
 	int jid = jail_getid(jailname);
@@ -351,7 +423,9 @@ recover_session(const char *appdir, const char *id, const char *jailname)
 	    snprintf(backend.root, sizeof(backend.root), "%s/jail", backend.directory) >= (int)sizeof(backend.root))
 		return false;
 	strlcpy(backend.name, jailname, sizeof(backend.name));
-	if (!backend_stop(&backend) || !recover_network(jailname, lease) || !recover_mounts(appdir, id, &backend) ||
+	if (!backend_stop(&backend) ||
+	    (record.phase == NETWORK_TAGGED && !recover_network(jailname, record.lease)) ||
+	    !recover_mounts(appdir, id, &backend) ||
 	    !backend_release(&backend) || !forget_session(jailname)) {
 		fprintf(stderr, "Could not clean up an interrupted run of %s; administrator recovery required\n", id);
 		return false;

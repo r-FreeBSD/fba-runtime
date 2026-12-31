@@ -51,7 +51,6 @@
 #endif
 #define FBA_DB "/var/db/fba/apps"
 #define FBA_JAILDIR "/var/db/fba/appjail/jails"
-#define FBA_LOCKS "/var/db/fba/locks"
 #define FBA_KEYS FBA_PREFIX "/etc/fba/keys"
 #define MAX_MANIFEST (64 * 1024)
 #define MAX_ENTRIES 100000
@@ -130,6 +129,8 @@ usage(void)
 	    "  fba rollback <app-id>\n"
 	    "  fba list\n"
 	    "  fba about <app-id> (desktop settings)\n"
+	    "  fba launch <app-id> (graphical authorization)\n"
+	    "  fba export-launcher <app-id> (administrator)\n"
 	    "  fba app-permissions <app-id>\n"
 	    "  fba run <app-id> (native doas authorization)\n"
 	    "  fba run --user <account> <app-id> (administrator)\n"
@@ -778,6 +779,18 @@ print_info(const Manifest *m, const char *bundle)
 }
 
 static bool
+create_directory(const char *path, mode_t mode)
+{
+	/* Authorization tools may mask out traversal of new runtime directories. */
+	mode_t previous = umask(0);
+	int result = mkdir(path, mode);
+	int saved_errno = errno;
+	umask(previous);
+	errno = saved_errno;
+	return result == 0;
+}
+
+static bool
 ensure_directory(const char *path, mode_t mode)
 {
 	struct stat st;
@@ -789,7 +802,7 @@ ensure_directory(const char *path, mode_t mode)
 		}
 		return true;
 	}
-	if (errno != ENOENT || (mkdir(path, mode) == -1 && errno != EEXIST)) {
+	if (errno != ENOENT || (!create_directory(path, mode) && errno != EEXIST)) {
 		perror(path);
 		return false;
 	}
@@ -811,6 +824,8 @@ extract_archive(int fd, const char *root)
 	    ARCHIVE_EXTRACT_SECURE_NODOTDOT | ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS |
 	    ARCHIVE_EXTRACT_SAFE_WRITES;
 
+	/* Implicit archive parents need the same traversal as explicit directories. */
+	mode_t previous = umask(022);
 	cwd = open(".", O_RDONLY | O_DIRECTORY);
 	if (cwd == -1 || lseek(fd, 0, SEEK_SET) == -1 || chdir(root) == -1)
 		goto done;
@@ -879,6 +894,7 @@ done:
 		fchdir(cwd);
 		close(cwd);
 	}
+	umask(previous);
 	return ok;
 }
 
@@ -1206,7 +1222,7 @@ prepare_state(const char *id, const struct passwd *pw, const char *root,
 	    snprintf(target, PATH_MAX, "%s/.fba-state", root) >= PATH_MAX)
 		return false;
 	if (lstat(source, &st) == -1) {
-		if (errno != ENOENT || mkdir(source, 0700) == -1 ||
+		if (errno != ENOENT || !create_directory(source, 0700) ||
 		    chown(source, pw->pw_uid, pw->pw_gid) == -1)
 			return false;
 	}
@@ -1223,14 +1239,33 @@ prepare_state(const char *id, const struct passwd *pw, const char *root,
 static int
 open_lock(const char *name, int operation)
 {
-	char path[PATH_MAX];
 	struct stat st;
-	int fd;
-	if (!ensure_directory("/var/db/fba", 0755) || !ensure_directory(FBA_DB, 0755) ||
-	    !ensure_directory(FBA_LOCKS, 0700) ||
-	    snprintf(path, sizeof(path), "%s/%s", FBA_LOCKS, name) >= (int)sizeof(path))
+	if (*name == '\0' || strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
+	    strchr(name, '/') != NULL) {
+		errno = EINVAL;
 		return -1;
-	fd = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+	}
+	if (!ensure_directory("/var/db/fba", 0755))
+		return -1;
+	int parent = open("/var/db/fba", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (parent == -1)
+		return -1;
+	if (fstat(parent, &st) == -1 || st.st_uid != 0 || (st.st_mode & 022) != 0 ||
+	    (mkdirat(parent, "locks", 0700) == -1 && errno != EEXIST)) {
+		close(parent);
+		return -1;
+	}
+	int directory = openat(parent, "locks", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	close(parent);
+	if (directory == -1)
+		return -1;
+	if (fstat(directory, &st) == -1 || st.st_uid != 0 || (st.st_mode & 077) != 0) {
+		close(directory);
+		errno = EPERM;
+		return -1;
+	}
+	int fd = openat(directory, name, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+	close(directory);
 	if (fd == -1)
 		return -1;
 	if (fstat(fd, &st) == -1 || !S_ISREG(st.st_mode) || st.st_uid != 0 ||
@@ -1281,6 +1316,8 @@ lock_installed_app(const char *id)
 
 static int remove_entry(const char *, const struct stat *, int, struct FTW *);
 
+#include "desktop.h"
+
 static int
 install_bundle(const char *filename, const char *publisher, const char *signature)
 {
@@ -1314,7 +1351,7 @@ install_bundle(const char *filename, const char *publisher, const char *signatur
 		goto done;
 	}
 	if (snprintf(root, sizeof(root), "%s/root", staging) >= (int)sizeof(root) ||
-	    mkdir(root, 0755) == -1 || !extract_archive(bundlefd, root) ||
+	    !create_directory(root, 0755) || !extract_archive(bundlefd, root) ||
 	    !validate_extracted(root, &m) || !write_publisher(staging, publisher)) {
 		nftw(staging, remove_entry, 32, FTW_DEPTH | FTW_PHYS | FTW_MOUNT);
 		goto done;
@@ -1324,6 +1361,8 @@ install_bundle(const char *filename, const char *publisher, const char *signatur
 		nftw(staging, remove_entry, 32, FTW_DEPTH | FTW_PHYS | FTW_MOUNT);
 		goto done;
 	}
+	if (m.gui && !write_launcher(final, &m))
+		fprintf(stderr, "App installed. Run fba export-launcher %s as administrator to retry the desktop entry\n", m.id);
 	printf("Installed %s %s\n", m.name, m.version);
 	rc = 0;
 done:
@@ -1373,6 +1412,8 @@ update_bundle(const char *filename, const char *publisher, const char *signature
 	    !write_selection(appdir, strrchr(staging, '/') + 1, current))
 		goto done;
 	published = true;
+	if (!write_launcher(appdir, &m))
+		fprintf(stderr, "App updated. Run fba export-launcher %s as administrator to retry the desktop entry\n", m.id);
 	printf("Updated %s %s -> %s\n", m.id, installed.version, m.version);
 	rc = 0;
 done:
@@ -1410,6 +1451,8 @@ rollback_app(const char *id)
 	    strcmp(m.id, id) != 0 || !runtime_matches(&m) || !validate_extracted(root, &m) ||
 	    !write_selection(appdir, previous, current))
 		return EX_DATAERR;
+	if (!write_launcher(appdir, &m))
+		fprintf(stderr, "App rolled back. Run fba export-launcher %s as administrator to retry the desktop entry\n", id);
 	printf("Rolled back %s to %s\n", id, m.version);
 	return 0;
 }
@@ -1451,6 +1494,8 @@ uninstall_app(const char *id)
 		perror("remove installed app");
 		return EX_IOERR;
 	}
+	if (!remove_launcher(appdir, id))
+		fprintf(stderr, "App uninstalled. Could not remove its desktop entry\n");
 	printf("Uninstalled %s\n", id);
 	return 0;
 }
@@ -1639,6 +1684,10 @@ prepare_gui(const char *root, const char *state, const char *token, uid_t uid, c
 	return true;
 }
 
+enum NetworkPhase { NETWORK_RESERVED, NETWORK_CREATING, NETWORK_TAGGED };
+static bool record_session(const char *, const char *, int, enum NetworkPhase);
+static bool read_recorded_leases(bool *);
+
 #include "permissions.h"
 #include "access.h"
 #include "backend.h"
@@ -1685,9 +1734,9 @@ run_app(const char *id, const char *username, const char *gui_token)
 		fprintf(stderr, "GUI apps require ordinary-user fba run and a dedicated nested display\n");
 		return EX_USAGE;
 	}
-	if (m.network && !network_preflight(&net, jailname))
+	if (m.network && !network_preflight(&net, jailname, id))
 		return EX_UNAVAILABLE;
-	if (!record_session(jailname, id, m.network ? net.lease : -1)) {
+	if (!m.network && !record_session(jailname, id, -1, NETWORK_RESERVED)) {
 		fprintf(stderr, "Could not record the app session\n");
 		network_stop(&net);
 		return EX_IOERR;
@@ -1720,7 +1769,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 	mounted = true;
 	if (run_command(mount_argv[0], mount_argv, NULL) != 0)
 		goto cleanup;
-	if (m.network && !network_start(&net, root, jailname)) {
+	if (m.network && !network_start(&net, root, jailname, id)) {
 		fprintf(stderr, "Could not prepare the isolated app network\n");
 		goto cleanup;
 	}
@@ -1844,6 +1893,46 @@ cleanup:
 	return exit_code < 0 ? EX_SOFTWARE : exit_code;
 }
 
+static int
+run_helper(const char *id, const char *user, const char *token)
+{
+	pid_t parent = getppid();
+	int sig = SIGTERM;
+	if (parent == 1 || procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &sig) == -1 || getppid() != parent)
+		return EX_OSERR;
+	return run_app(id, user, token);
+}
+
+static int
+desktop_helper(int argc, char **argv)
+{
+	const char *caller = getenv("PKEXEC_UID");
+	if (getuid() != 0 || geteuid() != 0 || caller == NULL || *caller == '\0' ||
+	    strspn(caller, "0123456789") != strlen(caller)) {
+		fprintf(stderr, "This action requires desktop authorization\n");
+		return EX_NOPERM;
+	}
+	errno = 0;
+	unsigned long long value = strtoull(caller, NULL, 10);
+	uid_t uid = (uid_t)value;
+	if (errno != 0 || uid == 0 || (unsigned long long)uid != value)
+		return EX_NOPERM;
+	struct passwd *pw = getpwuid(uid);
+	if (pw == NULL)
+		return EX_NOUSER;
+	if (argc == 5 && strcmp(argv[1], "permission") == 0)
+		return set_app_permission(argv[2], argv[3], argv[4], uid);
+	if (argc == 3 && strcmp(argv[1], "uninstall") == 0)
+		return uninstall_app(argv[2]);
+	if (argc == 4 && strcmp(argv[1], "launch") == 0 && valid_gui_token(argv[2])) {
+		char user[256];
+		if (strlcpy(user, pw->pw_name, sizeof(user)) >= sizeof(user))
+			return EX_NOUSER;
+		return run_helper(argv[3], user, argv[2]);
+	}
+	return EX_USAGE;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1854,6 +1943,8 @@ main(int argc, char **argv)
 	sigaction(SIGHUP, &sa, NULL);
 	const char *name = strrchr(argv[0], '/');
 	name = name != NULL ? name + 1 : argv[0];
+	if (strcmp(name, "fba-desktop-helper") == 0)
+		return desktop_helper(argc, argv);
 	if (strcmp(name, "fba-session-child") == 0) {
 		if (argc < 2 || argv[1][0] != '/' || getuid() == 0 || getuid() != geteuid() || getgid() != getegid()) {
 			fprintf(stderr, "Desktop child supervision requires an ordinary user and an absolute executable\n");
@@ -1878,10 +1969,15 @@ main(int argc, char **argv)
 	}
 	if (argc == 3 && strcmp(argv[1], "app-permissions") == 0)
 		return print_app_permissions(argv[2]);
-	if (argc == 3 && strcmp(argv[1], "about") == 0) {
-		if (getuid() == 0 || getuid() != geteuid() || !valid_id(argv[2]))
+	if (argc == 3 && strcmp(argv[1], "export-launcher") == 0)
+		return export_launcher(argv[2]);
+	if ((argc == 3 || (argc == 4 && strcmp(argv[2], "--desktop") == 0)) &&
+	    strcmp(argv[1], "about") == 0) {
+		const char *id = argv[argc - 1];
+		if (getuid() == 0 || getuid() != geteuid() || !valid_id(id))
 			return EX_NOPERM;
-		execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-about.py", argv[2], NULL);
+		execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-about.py",
+		    id, argc == 4 ? "--desktop" : NULL, NULL);
 		perror("FBA About panel is unavailable");
 		return EX_UNAVAILABLE;
 	}
@@ -1892,11 +1988,7 @@ main(int argc, char **argv)
 			fprintf(stderr, "Run helper requires native doas authorization and an installed app ID\n");
 			return EX_NOPERM;
 		}
-		pid_t parent = getppid();
-		int sig = SIGTERM;
-		if (parent == 1 || procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &sig) == -1 || getppid() != parent)
-			return EX_OSERR;
-		return run_app(gui ? argv[3] : argv[1], user, gui ? argv[2] : NULL);
+		return run_helper(gui ? argv[3] : argv[1], user, gui ? argv[2] : NULL);
 	}
 	if ((argc == 3 || (argc == 5 && strcmp(argv[3], "--output") == 0)) && strcmp(argv[1], "build") == 0) {
 		if (geteuid() == 0) {
@@ -1910,7 +2002,8 @@ main(int argc, char **argv)
 		perror("FBA build tools are unavailable");
 		return EX_UNAVAILABLE;
 	}
-	if (argc == 3 && strcmp(argv[1], "run") == 0 && geteuid() != 0) {
+	if (argc == 3 && (strcmp(argv[1], "run") == 0 || strcmp(argv[1], "launch") == 0) && geteuid() != 0) {
+		bool desktop = strcmp(argv[1], "launch") == 0;
 		if (!valid_id(argv[2]))
 			return EX_USAGE;
 		char appdir[PATH_MAX], root[PATH_MAX];
@@ -1919,10 +2012,13 @@ main(int argc, char **argv)
 		    !installed_root(appdir, root, &m) || strcmp(m.id, argv[2]) != 0)
 			return EX_NOINPUT;
 		if (m.gui) {
-			execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-gui.py", argv[2], NULL);
+			execl(FBA_PREFIX "/bin/python3", "python3", FBA_PREFIX "/libexec/fba-gui.py",
+			    argv[2], desktop ? "--desktop" : NULL, NULL);
 			perror("FBA graphical launcher is unavailable");
 			return EX_UNAVAILABLE;
 		}
+		if (desktop)
+			return EX_USAGE;
 		execl(FBA_PREFIX "/bin/doas", "doas", FBA_PREFIX "/libexec/fba-run-helper", argv[2], NULL);
 		perror("native FBA authorization is unavailable");
 		return EX_UNAVAILABLE;

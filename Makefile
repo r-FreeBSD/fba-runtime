@@ -10,7 +10,7 @@ PYTHON?=python3
 
 all: fba
 
-fba: src/fba.c src/access.h src/backend.h src/permissions.h
+fba: src/fba.c src/access.h src/backend.h src/desktop.h src/permissions.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ src/fba.c $(LDLIBS)
 
 test: fba
@@ -27,8 +27,18 @@ install: fba
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/bin/fba
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-run-helper
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-permissions-helper
+	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-desktop-helper
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-session-child
 	install -m 0444 tools/fba-build.py tools/fba-gui.py tools/fba-portal.py tools/fba-about.py $(DESTDIR)$(PREFIX)/libexec/
+	install -d $(DESTDIR)$(PREFIX)/share/polkit-1/actions
+	@set -eu; \
+	  target="$(DESTDIR)$(PREFIX)/share/polkit-1/actions/org.r-freebsd.fba.policy"; \
+	  rendered=$$(mktemp "$$target.XXXXXX"); \
+	  trap 'rm -f "$$rendered"' EXIT; \
+	  trap 'exit 1' HUP INT TERM; \
+	  sed 's|@PREFIX@|$(PREFIX)|g' packaging/freebsd/org.r-freebsd.fba.policy.in > "$$rendered"; \
+	  test ! -d "$$target"; \
+	  install -S -m 0444 "$$rendered" "$$target"
 	install -d $(DESTDIR)$(PREFIX)/libexec/fba-appjail/bin $(DESTDIR)$(PREFIX)/libexec/fba-appjail/share $(DESTDIR)$(PREFIX)/libexec/fba-appjail/etc/appjail
 	ln -sfn $(PREFIX)/bin/appjail $(DESTDIR)$(PREFIX)/libexec/fba-appjail/bin/appjail
 	ln -sfn $(PREFIX)/share/appjail $(DESTDIR)$(PREFIX)/libexec/fba-appjail/share/appjail

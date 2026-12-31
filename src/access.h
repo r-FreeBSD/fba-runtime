@@ -188,6 +188,9 @@ choose_address(AppNetwork *net, char *output)
 {
 	char *states[] = { "/sbin/pfctl", "-ss", NULL };
 	struct ifaddrs *addresses;
+	bool recorded[FBA_LEASES] = { false };
+	if (!read_recorded_leases(recorded))
+		return false;
 	if (!capture_command(states, output, MAX_PF_OUTPUT)) {
 		fprintf(stderr, "Could not read the host PF states\n");
 		return false;
@@ -196,7 +199,7 @@ choose_address(AppNetwork *net, char *output)
 		return false;
 	bool found = false;
 	for (int i = 0; i < FBA_LEASES && !found; i++) {
-		if (!network_lease(net, i))
+		if (recorded[i] || !network_lease(net, i))
 			continue;
 		found = address_available(net, addresses, output);
 		if (!found) {
@@ -247,21 +250,13 @@ lock_pf(void)
 }
 
 static bool
-network_preflight(AppNetwork *net, const char *jailname)
+network_preflight(AppNetwork *net, const char *jailname, const char *id)
 {
 	snprintf(net->anchor, sizeof(net->anchor), "fba/%s", jailname);
 	/* Unpredictable tags classify only this run's traffic. */
 	unsigned long long nonce[2];
 	arc4random_buf(nonce, sizeof(nonce));
 	snprintf(net->label, sizeof(net->label), "fba_%016llx%016llx", nonce[0], nonce[1]);
-	char *output = malloc(MAX_PF_OUTPUT);
-	int lock = lock_pf();
-	bool ok = output != NULL && lock != -1 && inspect_network(net, jailname, output);
-	if (lock != -1)
-		close(lock);
-	free(output);
-	if (!ok)
-		return false;
 	FILE *resolver = fopen("/etc/resolv.conf", "r");
 	if (resolver == NULL)
 		return false;
@@ -282,11 +277,22 @@ network_preflight(AppNetwork *net, const char *jailname)
 		fprintf(stderr, "Internet permission requires a non-loopback IPv4 nameserver in host resolv.conf\n");
 		return false;
 	}
-	return true;
+	char *output = malloc(MAX_PF_OUTPUT);
+	int lock = lock_pf();
+	bool ok = output != NULL && lock != -1 && inspect_network(net, jailname, output) &&
+	    record_session(jailname, id, net->lease, NETWORK_RESERVED);
+	if (!ok && net->lease_lock > 0) {
+		close(net->lease_lock);
+		net->lease_lock = 0;
+	}
+	if (lock != -1)
+		close(lock);
+	free(output);
+	return ok;
 }
 
 static bool
-network_start(AppNetwork *net, const char *root, const char *jailname)
+network_start(AppNetwork *net, const char *root, const char *jailname, const char *id)
 {
 	char output[4096], external[IFNAMSIZ] = "";
 	char *route[] = { "/sbin/route", "-n", "get", "default", NULL };
@@ -303,6 +309,10 @@ network_start(AppNetwork *net, const char *root, const char *jailname)
 	if (run_command(module[0], module, NULL) != 0) return false;
 	int control = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if (control == -1) return false;
+	if (!record_session(jailname, id, net->lease, NETWORK_CREATING)) {
+		close(control);
+		return false;
+	}
 	struct ifreq request = { 0 };
 	strlcpy(request.ifr_name, "epair", sizeof(request.ifr_name));
 	bool created = ioctl(control, SIOCIFCREATE2, &request) == 0;
@@ -319,7 +329,8 @@ network_start(AppNetwork *net, const char *root, const char *jailname)
 	char marker[160];
 	snprintf(marker, sizeof(marker), "fba:%s", jailname);
 	char *describe[] = { "/sbin/ifconfig", net->host, "description", marker, NULL };
-	if (run_command(describe[0], describe, NULL) != 0)
+	if (run_command(describe[0], describe, NULL) != 0 ||
+	    !record_session(jailname, id, net->lease, NETWORK_TAGGED))
 		return false;
 
 	char *interfaces[] = { "/sbin/pfctl", "-i", net->host, "-s", "Interfaces", "-v", NULL };
@@ -379,7 +390,7 @@ network_start(AppNetwork *net, const char *root, const char *jailname)
 	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
 	if (fd == -1)
 		return false;
-	bool ok = dprintf(fd, "nameserver %s\n", net->dns) > 0;
+	bool ok = fchmod(fd, 0644) == 0 && dprintf(fd, "nameserver %s\n", net->dns) > 0;
 	if (close(fd) == -1)
 		ok = false;
 	return ok;

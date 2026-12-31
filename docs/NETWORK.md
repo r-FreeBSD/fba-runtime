@@ -86,7 +86,8 @@ IPFW, routing, identity-based policies or another BSD's firewall.
 Root configures the new VNET with native kernel APIs and loads only
 `fba/<jail-name>`; it never runs an app-image executable with root credentials.
 The app starts only after network configuration, as the invoking ordinary user.
-A lock held for the whole run makes each address lease exclusive.
+A lock held for the whole run makes each address lease exclusive. An interrupted
+run keeps its recorded address reserved until recovery is complete.
 
 Normal exit and SIGINT/SIGTERM/SIGHUP remove the jail, epair and only that child's
 filter/NAT rules and nonpersistent private table. Cleanup kills states involving
@@ -94,7 +95,9 @@ the app's address in original, reply and pre-NAT address forms. This scope is sa
 because that address was exclusively leased and had no pre-existing states.
 Unrelated host rules, tables, states, files and forwarding settings remain intact.
 After SIGKILL or a host crash, the next launch of that app removes the epair,
-states and child anchor recorded for the interrupted run. If FBA reports that
+states and child anchor recorded for the interrupted run, provided ownership and
+cleanup can be verified. An interruption before an interface is tagged or an
+unreadable PF status requires administrator recovery. If FBA reports that
 administrator recovery is required, inspect `jls -n`, `mount -p`,
 `devfs rule showsets`, `ifconfig -l`, `pfctl -a 'fba/*' -sr`,
 `pfctl -a 'fba/*' -sn`, `pfctl -ss` and the app's state mount before recovery.

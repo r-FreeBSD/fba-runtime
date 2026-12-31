@@ -165,7 +165,25 @@ class RuntimeTests(unittest.TestCase):
         disk_pf = Path("/etc/pf.conf").read_bytes() if Path("/etc/pf.conf").exists() else None
         self.manifest["permissions"]["devices"] = ["wayland"]
         self.manifest["permissions"]["desktop"] = {"file-save": True}
-        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()), umask=0o077)
+        desktop = Path("/usr/local/share/applications") / f"fba-{self.id}.desktop"
+        self.addCleanup(lambda: desktop.unlink(missing_ok=True) if desktop.is_symlink() else None)
+        self.assertEqual(desktop.readlink(), appdir / "launcher.desktop")
+        launcher = desktop.read_text()
+        self.assertIn("Terminal=false\n", launcher)
+        self.assertIn("Actions=About;\n", launcher)
+        self.assertIn(f'[Desktop Action About]\nName=About\nExec="/usr/local/bin/fba" about --desktop {self.id}\n',
+                      launcher)
+        desktop.unlink()
+        self.cli("export-launcher", self.id)
+        self.assertEqual(desktop.read_text(), launcher)
+
+        desktop_helper = "/usr/local/libexec/fba-desktop-helper"
+        desktop_env = dict(os.environ, PKEXEC_UID=str(account.pw_uid))
+
+        def desktop_action(*arguments, env=desktop_env):
+            return subprocess.run([desktop_helper, *arguments], env=env,
+                                  capture_output=True, text=True, timeout=15)
 
         def set_permission(key, value, *, authorized=True):
             environment = dict(os.environ, DOAS_USER="nobody")
@@ -183,7 +201,7 @@ class RuntimeTests(unittest.TestCase):
             token = secrets.token_hex(16)
             process = subprocess.Popen(["/usr/local/libexec/fba-run-helper", "--gui", token, self.id],
                                        env=dict(os.environ, DOAS_USER="nobody"),
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, umask=0o077)
             broker = None
             sockets = []
             session = state / ("session-" + token)
@@ -249,7 +267,12 @@ class RuntimeTests(unittest.TestCase):
         undeclared = set_permission("network", "on")
         self.assertNotEqual(undeclared.returncode, 0)
         self.assertIn("does not grant", undeclared.stderr)
-        set_save("off")
+        bad_uid = dict(desktop_env, PKEXEC_UID="0")
+        self.assertNotEqual(desktop_action("permission", self.id, "file-save", "off",
+                                         env=bad_uid).returncode, 0)
+        self.assertNotEqual(desktop_action("permission", self.id, "file-save", "off", "extra").returncode, 0)
+        changed = desktop_action("permission", self.id, "file-save", "off")
+        self.assertEqual(changed.returncode, 0, changed.stderr)
         run_gui(False, 2)
         self.assertIn("file-save\ton", self.cli("app-permissions", self.id).stdout)
         status = subprocess.run(
@@ -265,7 +288,10 @@ class RuntimeTests(unittest.TestCase):
         run_gui(False, 4)
         set_save("on")
         run_gui(True, 5)
-        self.cli("uninstall", self.id)
+        removed = desktop_action("uninstall", self.id)
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertFalse(desktop.is_symlink())
+        self.assertTrue(state.is_dir(), "desktop uninstall must preserve saved app data")
         after = [subprocess.check_output(command) for command in
                  (["mount", "-p"], ["jls", "-n"], ["ifconfig", "-l"], ["devfs", "rule", "showsets"],
                   ["sysctl", "-n", "net.inet.ip.forwarding"])]
@@ -499,6 +525,19 @@ class RuntimeTests(unittest.TestCase):
         # An unmounted ruleset is inert; only a crash leaves one until reboot.
         for ruleset in rulesets() - sets_before:
             subprocess.run(["devfs", "rule", "-s", ruleset, "delset"], check=True)
+        journal = Path("/var/db/fba/sessions", "fba_" + ids[1].removeprefix("org.r-freebsd."))
+        self.assertFalse(journal.exists())
+        self.addCleanup(journal.unlink, missing_ok=True)
+        phases = [("1", "App session ownership cannot be established")]
+        if not Path("/dev/pf").exists():
+            phases.append(("2", "Could not clean up an interrupted run"))
+        for phase, message in phases:
+            record = f"fba-session-2 {ids[1]} 0 {phase}\n"
+            journal.write_text(record)
+            self.assertIn(message, self.cli("uninstall", ids[1], success=False).stderr)
+            self.assertEqual(journal.read_text(), record)
+            self.assertEqual(before, snapshot())
+        journal.unlink()
         self.cli("uninstall", ids[1])
 
     def test_relative_bundle_and_info(self):

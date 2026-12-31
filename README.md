@@ -94,7 +94,7 @@ bundle. Use the per-language examples as starting points for your recipe.
 On FreeBSD:
 
 ```sh
-pkg install appjail libucl doas python3 xephyr socat xauth \
+pkg install appjail libucl doas polkit python3 xephyr socat xauth \
   sway xdg-dbus-proxy py312-pygobject gtk3
 make
 # Run the install step as administrator, or stage it with DESTDIR.
@@ -114,7 +114,7 @@ installed runtime dependency versions. Its file ownership is explicitly
 root/wheel even when built as an ordinary user.
 
 `make install` installs `bin/fba` and its helpers without setuid bits.
-To allow an ordinary desktop account to launch installed apps,
+To allow an ordinary desktop account to launch installed apps from a terminal,
 an administrator can add the account-specific rule from
 [doas.conf.sample](packaging/freebsd/doas.conf.sample) to the existing doas
 policy. The default rule requires authentication for the launch helper. The
@@ -157,18 +157,24 @@ fba rollback org.r-freebsd.Example
 fba uninstall org.r-freebsd.Example
 ```
 
-Ordinary-user launch invokes native doas authorization. The helper accepts one
+Terminal launch invokes native doas authorization. The helper accepts one
 app ID and runs it as the authenticated invoking account; it accepts no command
 or user override. Administrators can explicitly use
 `fba run --user alice org.r-freebsd.Example` for VM testing.
 
 ### Manage app permissions in About
 
-Open a terminal and run `fba about org.r-freebsd.HelloUI` after installing the
-Hello World sample. The About window shows the app version and its permissions.
-Close the app, then use each switch to change a permission for your account.
-Authorize the change in the terminal that opened About. Your selection takes
-effect the next time the app runs and is kept across updates and rollbacks.
+Open the **Hello World** launcher's menu and choose **About**. The About
+window shows the app version and its permissions. Close the app, then use
+each switch to change a permission for your account. Authorize the change in
+your desktop's authentication prompt. Your selection takes effect the next
+time the app runs and is kept across updates and rollbacks.
+
+The desktop launcher needs a desktop that shows launcher actions, a running
+system D-Bus, and your desktop's polkit authentication agent. New GUI app
+installs create the launcher automatically. For an app installed before this
+feature, an administrator can run `fba export-launcher org.r-freebsd.HelloUI`
+once. `fba about org.r-freebsd.HelloUI` also opens the same panel from a terminal.
 
 A switch can restore a permission the installed bundle already requests.
 For example, you can turn off an app's internet access and turn it back on
@@ -176,8 +182,9 @@ later. Internet access still follows the administrator's network and firewall
 policies. `fba app-permissions <app-id>` prints the current settings.
 
 Select **Uninstall** in About and confirm to remove the installation for
-all users while keeping their saved app data. The administrator can grant
-this action for a specific app using the optional rule in the sample policy.
+all users while keeping their saved app data. Uninstall requires administrator
+authentication. For terminal use, the sample doas policy includes a separate
+optional rule for one specific app.
 
 ![Hello World About window with internet access off and graphics acceleration on](docs/screenshots/hello-world-about.png)
 

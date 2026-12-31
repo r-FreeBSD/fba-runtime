@@ -97,16 +97,20 @@ int main(void)
 	assert(app_jail_name(second, sizeof(second), "org.r-freebsd.foo-bar"));
 	assert(!strcmp(first, "fba_foo_bar") && !strcmp(second, "fba_foo-bar"));
 	assert(!app_jail_name(first, 8, "org.r-freebsd.HelloUI"));
-	int lease;
-	const char *id = "org.r-freebsd.HelloUI";
-	assert(parse_session("fba-session-1 org.r-freebsd.HelloUI -1\n", id, &lease) && lease == -1);
-	assert(parse_session("fba-session-1 org.r-freebsd.HelloUI 3\n", id, &lease) && lease == 3);
-	const char *damaged[] = { "", "fba-session-1 org.r-freebsd.Other -1\n",
-	    "fba-session-2 org.r-freebsd.HelloUI -1\n", "fba-session-1 org.r-freebsd.HelloUI\n",
-	    "fba-session-1 org.r-freebsd.HelloUI -2\n", "fba-session-1 org.r-freebsd.HelloUI 64\n",
-	    "fba-session-1 org.r-freebsd.HelloUI 0 extra\n" };
+	SessionRecord record;
+	const char *jailname = "fba_HelloUI";
+	assert(parse_session("fba-session-2 org.r-freebsd.HelloUI -1 0\n", jailname, &record) &&
+	    record.lease == -1 && record.phase == NETWORK_RESERVED);
+	assert(parse_session("fba-session-2 org.r-freebsd.HelloUI 3 1\n", jailname, &record) &&
+	    record.lease == 3 && record.phase == NETWORK_CREATING);
+	assert(parse_session("fba-session-2 org.r-freebsd.HelloUI 3 2\n", jailname, &record) &&
+	    record.lease == 3 && record.phase == NETWORK_TAGGED);
+	const char *damaged[] = { "", "fba-session-2 org.r-freebsd.Other -1 0\n",
+	    "fba-session-2 org.r-freebsd.HelloUI -1\n", "fba-session-2 org.r-freebsd.HelloUI -1 1\n",
+	    "fba-session-2 org.r-freebsd.HelloUI -2 0\n", "fba-session-2 org.r-freebsd.HelloUI 64 0\n",
+	    "fba-session-2 org.r-freebsd.HelloUI 0 3\n", "fba-session-2 org.r-freebsd.HelloUI 0 2 extra\n" };
 	for (size_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++)
-		assert(!parse_session(damaged[i], id, &lease));
+		assert(!parse_session(damaged[i], jailname, &record));
 	puts("host-policy contract and reserved-state checks passed");
 	return 0;
 }
