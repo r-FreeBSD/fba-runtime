@@ -29,6 +29,7 @@ printf '}\n' >> "$work/manifest"
 cat > "$work/plist" <<'PLIST'
 @(root,wheel,0555) bin/fba
 @(root,wheel,0555) libexec/fba-run-helper
+@(root,wheel,0555) libexec/fba-permissions-helper
 @(root,wheel,0555) libexec/fba-session-child
 @(root,wheel) libexec/fba-appjail/bin/appjail
 @(root,wheel) libexec/fba-appjail/share/appjail
@@ -37,6 +38,7 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) libexec/fba-build.py
 @(root,wheel,0444) libexec/fba-gui.py
 @(root,wheel,0444) libexec/fba-portal.py
+@(root,wheel,0444) libexec/fba-about.py
 @(root,wheel,0444) share/doc/fba-runtime/README.md
 @(root,wheel,0444) share/doc/fba-runtime/BUNDLES.md
 @(root,wheel,0444) share/doc/fba-runtime/NETWORK.md
@@ -47,6 +49,8 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) share/doc/fba-runtime/GITHUB-ACTION.md
 @(root,wheel,0444) share/doc/fba-runtime/SAVE-AS.md
 @(root,wheel,0444) share/doc/fba-runtime/HELLO-UI.md
+@(root,wheel,0444) share/doc/fba-runtime/screenshots/hello-world-about.png
+@(root,wheel,0444) share/doc/fba-runtime/screenshots/hello-world-uninstall.png
 @(root,wheel,0444) share/licenses/fba-runtime/LICENSE
 @(root,wheel,0444) share/examples/fba-runtime/doas.conf.sample
 PLIST

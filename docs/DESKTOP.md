@@ -30,6 +30,21 @@ desktop permissions without a GUI transport, and simultaneous `wayland` and
 see [NETWORK.md](NETWORK.md). App dependencies are bundled userspace libraries,
 not host capability grants.
 
+## Change an installed app's permissions
+
+Run `fba about org.r-freebsd.HelloUI` from your desktop terminal to see
+which permissions Hello World currently has. Close the app first, then use
+its switches and authorize the change in the terminal. Your settings apply
+on the next launch. The available switches are limited to the permissions
+declared in the installed bundle.
+
+![Example About window with internet access off and graphics acceleration on](screenshots/hello-world-about.png)
+
+The **Uninstall** button asks for confirmation and separate administrator
+authorization. Removing the installation keeps each user's saved app data.
+
+![Uninstall confirmation offers Cancel and Uninstall](screenshots/hello-world-uninstall.png)
+
 ## Isolated Wayland
 
 The frontend starts Sway with a private configuration, no Xwayland, no shell

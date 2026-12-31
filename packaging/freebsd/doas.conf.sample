@@ -2,3 +2,9 @@
 # The helper accepts one app ID, optionally with --gui and a validated display token.
 # It always uses doas's caller identity and accepts no command or user override.
 permit alice as root cmd /usr/local/libexec/fba-run-helper
+
+# Optional. Allow alice to manage her own permissions for installed apps.
+# permit alice as root cmd /usr/local/libexec/fba-permissions-helper
+
+# Optional. Allow alice to uninstall one specific app for all users.
+# permit alice as root cmd /usr/local/bin/fba args uninstall org.r-freebsd.HelloUI

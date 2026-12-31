@@ -113,13 +113,13 @@ Install executables only into directories controlled by root.
 installed runtime dependency versions. Its file ownership is explicitly
 root/wheel even when built as an ordinary user.
 
-`make install` installs `bin/fba` and `libexec/fba-run-helper`, both without
-setuid bits. To allow an ordinary desktop account to launch installed apps,
+`make install` installs `bin/fba` and its helpers without setuid bits.
+To allow an ordinary desktop account to launch installed apps,
 an administrator can add the account-specific rule from
 [doas.conf.sample](packaging/freebsd/doas.conf.sample) to the existing doas
-policy. The sample requires authentication and authorizes only the launch
-helper. Do not replace an existing policy or grant unrestricted access to FBA
-administrative commands just to enable launch.
+policy. The default rule requires authentication for the launch helper. The
+sample also contains separate opt-in rules for changing permissions and
+uninstalling a specific app. Add only the rules the account needs.
 
 ## Verify and install an application
 
@@ -150,6 +150,7 @@ installations; signed and unsigned update histories cannot be mixed.
 ```sh
 fba list
 fba run org.r-freebsd.Example
+fba about org.r-freebsd.Example
 # As administrator:
 fba update --key publisher --signature ./example-v2.fba.sig ./example-v2.fba
 fba rollback org.r-freebsd.Example
@@ -160,6 +161,31 @@ Ordinary-user launch invokes native doas authorization. The helper accepts one
 app ID and runs it as the authenticated invoking account; it accepts no command
 or user override. Administrators can explicitly use
 `fba run --user alice org.r-freebsd.Example` for VM testing.
+
+### Manage app permissions in About
+
+Open a terminal and run `fba about org.r-freebsd.HelloUI` after installing the
+Hello World sample. The About window shows the app version and its permissions.
+Close the app, then use each switch to change a permission for your account.
+Authorize the change in the terminal that opened About. Your selection takes
+effect the next time the app runs and is kept across updates and rollbacks.
+
+A switch can restore a permission the installed bundle already requests.
+For example, you can turn off an app's internet access and turn it back on
+later. Internet access still follows the administrator's network and firewall
+policies. `fba app-permissions <app-id>` prints the current settings.
+
+Select **Uninstall** in About and confirm to remove the installation for
+all users while keeping their saved app data. The administrator can grant
+this action for a specific app using the optional rule in the sample policy.
+
+![Hello World About window with internet access off and graphics acceleration on](docs/screenshots/hello-world-about.png)
+
+![Uninstall confirmation explains that saved app data is kept](docs/screenshots/hello-world-uninstall.png)
+
+The screenshots show the About interface with Hello World example settings.
+
+### Update and roll back
 
 Updates require the same app ID and publisher key name. A complete new revision
 is extracted before a single selection record switches active and previous

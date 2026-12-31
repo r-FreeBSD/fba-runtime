@@ -10,7 +10,7 @@ PYTHON?=python3
 
 all: fba
 
-fba: src/fba.c src/access.h src/backend.h
+fba: src/fba.c src/access.h src/backend.h src/permissions.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ src/fba.c $(LDLIBS)
 
 test: fba
@@ -26,8 +26,9 @@ install: fba
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/libexec
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/bin/fba
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-run-helper
+	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-permissions-helper
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-session-child
-	install -m 0444 tools/fba-build.py tools/fba-gui.py tools/fba-portal.py $(DESTDIR)$(PREFIX)/libexec/
+	install -m 0444 tools/fba-build.py tools/fba-gui.py tools/fba-portal.py tools/fba-about.py $(DESTDIR)$(PREFIX)/libexec/
 	install -d $(DESTDIR)$(PREFIX)/libexec/fba-appjail/bin $(DESTDIR)$(PREFIX)/libexec/fba-appjail/share $(DESTDIR)$(PREFIX)/libexec/fba-appjail/etc/appjail
 	ln -sfn $(PREFIX)/bin/appjail $(DESTDIR)$(PREFIX)/libexec/fba-appjail/bin/appjail
 	ln -sfn $(PREFIX)/share/appjail $(DESTDIR)$(PREFIX)/libexec/fba-appjail/share/appjail
@@ -40,11 +41,12 @@ install: fba
 	  test ! -d "$$target"; \
 	  install -S -m 0444 "$$rendered" "$$target"
 	install -m 0444 packaging/appjail/template.conf $(DESTDIR)$(PREFIX)/libexec/fba-appjail/template.conf
-	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime
+	install -d $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/screenshots
 	install -d $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime
 	install -d $(DESTDIR)$(PREFIX)/share/examples/fba-runtime
 	install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/GETTING-STARTED.md docs/GITHUB-ACTION.md docs/SAVE-AS.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
 	install -m 0444 examples/hello-ui/README.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/HELLO-UI.md
+	install -m 0444 docs/screenshots/hello-world-about.png docs/screenshots/hello-world-uninstall.png $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/screenshots/
 	install -m 0444 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime/LICENSE
 	install -m 0444 packaging/freebsd/doas.conf.sample $(DESTDIR)$(PREFIX)/share/examples/fba-runtime/
 	find examples -type d \( -name target -o -name dist -o -name build -o -name .zig-cache \) -prune -o -type f -print | \
