@@ -16,7 +16,7 @@
       <h1>Build and run<br>FreeBSD apps<br><em>as FBA bundles.</em></h1>
       <p class="lead">Package a native application with its libraries and assets. Install it with explicit permissions and launch it as an ordinary user in an AppJail-managed jail.</p>
       <div class="actions"><a class="primary" href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/GETTING-STARTED.md">Get started <span aria-hidden="true">→</span></a><a href="#workflow">See the workflow</a></div>
-      <p class="status">Experimental · FreeBSD 15.1 amd64 qualification</p>
+      <p class="status">Experimental · FreeBSD amd64</p>
     </div>
     <figure class="flow" aria-labelledby="flow-caption">
       <figcaption id="flow-caption">From source to a running app</figcaption>
@@ -43,7 +43,6 @@ fba run org.r-freebsd.HelloUI</code></pre>
     <article><h3>Save files with consent</h3><p>Apps can ask the host to open a Save As dialog. The user chooses a new filename, and the app receives permission to save that file.</p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/SAVE-AS.md">Save As guide →</a></article>
     <article><h3>Publisher trust</h3><p>Verify signed bundles, pin updates to the installed publisher and roll back to a previous app revision while keeping user data.</p><a href="https://github.com/r-FreeBSD/fba-runtime#use-update-and-remove-an-application">Install and update guide →</a></article>
   </section>
-  <section class="release"><div><h2>Production readiness</h2><p>Remaining work includes jail-wide resource budgets, recovery testing, independent security review, signed distribution and physical device qualification.</p></div><a href="https://github.com/r-FreeBSD/fba-runtime/pull/3">Release checklist and first fixes →</a></section>
 </main>
 <footer class="shell"><p>FBA is an independent project. It is not affiliated with the FreeBSD Project.</p><a href="https://github.com/r-FreeBSD/fba-runtime">Source repository ↗</a></footer>
 </html>

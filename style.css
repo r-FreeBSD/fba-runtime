@@ -27,13 +27,11 @@ li { display:flex; align-items:center; gap:12px; padding:13px; border:1px solid 
 li strong,li small { display:block; }
 .symbol { color:var(--accent); font-size:1.25rem; width:30px; flex:none; text-align:center; }
 .tag { color:var(--accent); margin-inline-start:auto; font-family:monospace; }
-.section, .release, footer { border-top:1px solid var(--line); }
+.section, footer { border-top:1px solid var(--line); }
 pre { margin:0; overflow:auto; padding:20px; border-radius:12px; border:1px solid var(--line); background:#0c111b; font-size:.85rem; }
 pre span { color:var(--muted); }
 .capabilities { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; padding-bottom:46px; }
 article { padding:20px; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
-.release { display:flex; align-items:center; justify-content:space-between; gap:28px; padding:38px 0; }
-.release p { max-width:65ch; }
 footer p { margin:0; }
-@media (max-width:760px) { .hero,.section,.capabilities { grid-template-columns:1fr; } .release { display:block; } }
+@media (max-width:760px) { .hero,.section,.capabilities { grid-template-columns:1fr; } }
 @media (max-width:420px) { header,footer { flex-wrap:wrap; gap:8px 16px; } .shell { width:calc(100% - 32px); } .tag { display:none; } }
