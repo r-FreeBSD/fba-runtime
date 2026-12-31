@@ -782,6 +782,8 @@ extract_archive(int fd, const char *root)
 	    ARCHIVE_EXTRACT_SECURE_NODOTDOT | ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS |
 	    ARCHIVE_EXTRACT_SAFE_WRITES;
 
+	/* Implicit archive parents need the same traversal as explicit directories. */
+	mode_t previous = umask(022);
 	cwd = open(".", O_RDONLY | O_DIRECTORY);
 	if (cwd == -1 || lseek(fd, 0, SEEK_SET) == -1 || chdir(root) == -1)
 		goto done;
@@ -850,6 +852,7 @@ done:
 		fchdir(cwd);
 		close(cwd);
 	}
+	umask(previous);
 	return ok;
 }
 
