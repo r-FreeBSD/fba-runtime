@@ -41,9 +41,7 @@ greeting and the sample's saved greeting count. Try Cancel and an existing
 filename too; neither should change your files. The button, dialog and status
 are named text controls; use Tab and Space to activate the button.
 
-This sample exports text. An image app such as Imagine can use the same portal
-to export encoded PNG, JPEG or other bytes; this does not establish that Imagine
-itself has been ported or packaged for FreeBSD.
+Applications can use the same portal to export encoded images or other file formats.
 
 ## Add saving to an application
 

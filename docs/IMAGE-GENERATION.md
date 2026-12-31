@@ -1,10 +1,8 @@
 # Generate images in an FBA
 
-Imagine can ask your local Oqelith service to create an image, keep it in its
-private gallery, and use **Save image as…** to save a PNG to a location you choose.
-Models stay on the host. They are not copied into every app bundle.
-
-Two separate permissions control this:
+An FBA can request image generation through a local Oqelith service. The
+application can keep resulting images in its private storage and request
+Save As to export them. Model files stay on the host.
 
 | Permission | What it allows |
 | --- | --- |
@@ -21,8 +19,8 @@ after changing its installed bundle to apply a permission change.
 
 Install the FBA runtime with its root-owned `fba-image.py` broker. Run Oqelith's
 `sharedai-daemon` and `sharedai-sd` as your ordinary desktop account. The daemon
-must include the **`imagine_cpu`** request from the accompanying Oqelith patch.
-An older daemon rejects CPU-only generation rather than ignoring the restriction.
+must support CPU-only image requests for apps that lack a GPU grant. An
+incompatible daemon rejects such requests.
 
 Install and verify the image models separately using Oqelith's documented model
 setup. The CPU profile uses `z-image-turbo-Q4_0` with its matching text encoder
@@ -34,44 +32,22 @@ The portal uses the host desktop's `SHAREDAI_SOCKET`, or
 `$XDG_RUNTIME_DIR/sharedai/ipc.sock`. Both ends must belong to the desktop user.
 An explicit endpoint must be a local Unix socket. It is never a TCP service.
 The portal does not start Oqelith, install models, download weights or open a
-network connection. Start Oqelith before checking Imagine's connection status.
+network connection. Start Oqelith before launching the app.
 
 The host image worker's optional Vulkan build needs the FreeBSD Vulkan loader,
-headers and `glslc` shader compiler. The accompanying build change recognizes
+headers and `glslc` shader compiler. The build recognizes
 `/usr/local/lib/libvulkan.so` and `/usr/local/include`. A CPU-only build remains
 available with `OQELITH_SD_CPU_ONLY=1`. A missing GPU does not require changing
 firewall policy or running the application as root.
 
-## Package and launch Imagine
+## Request image generation
 
-Follow the [Imagine example](../examples/imagine/README.md). Its default recipe
-requests Wayland, image generation, accessibility and Save As. It has no network
-or host-folder permission and no GPU grant.
-
-For an optional GPU build, make a copy of the recipe beside `apps/desktop/fba.json`:
-
-```sh
-cd Tavru-Imagine/apps/desktop
-python3 - <<'PY'
-import json
-from pathlib import Path
-recipe = json.loads(Path('fba.json').read_text())
-recipe['app']['permissions']['devices'].append('gpu')
-Path('fba-gpu.json').write_text(json.dumps(recipe, indent=2) + '\n')
-PY
-fba build fba-gpu.json
-```
-
-Check `fba info` before installing. GPU permission also exposes eligible render
-nodes to the app when host permissions allow; leave it off for CPU-only use.
-The renderer and inference service have separate hardware requirements. A GPU
-that draws the window may be too small for the automatic image model.
-
-Launch normally with `fba run org.r-freebsd.Imagine`. The sidebar reports
-**CPU only**, **GPU allowed · CPU fallback**, or **Image generation not permitted**.
-Enter a prompt, create an image, select it in the gallery, and choose
-**Save image as…**. If Oqelith or the model is missing, connection/generation
-fails visibly; the gallery and Save As remain available.
+Enable `desktop.image-generation` in the app manifest. Leave `gpu` out of
+`permissions.devices` to require CPU-only computation. Add `gpu` to permit
+automatic accelerator selection and expose eligible render nodes when host
+permissions allow. Window rendering and inference have separate hardware
+requirements. Enable `desktop.file-save` separately to request an export
+destination through the [Save As portal](SAVE-AS.md).
 
 ## What the boundary permits
 

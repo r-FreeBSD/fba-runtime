@@ -69,14 +69,6 @@ filename. The app cannot browse that folder or overwrite existing files.
 Read the [Save As walkthrough and app integration guide](docs/SAVE-AS.md).
 Saving works offline and does not change host firewall rules.
 
-## Imagine as an FBA
-
-[The Imagine example](examples/imagine/README.md) packages the real Rust desktop
-app with local Oqelith image generation and user-approved PNG export. Its default
-recipe uses CPU-only inference and disables networking and host-folder access.
-An optional GPU grant permits hardware acceleration under the host's policies.
-See [image permissions and setup](docs/IMAGE-GENERATION.md).
-
 ## More language examples
 
 The repository includes complete console samples with source, compiler commands,
