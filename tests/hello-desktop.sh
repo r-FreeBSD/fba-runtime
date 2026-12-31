@@ -48,7 +48,7 @@ pw usermod "$user" -h 0 < "$work/password"
 cp -R examples/hello-ui "$work/hello"
 chown -R "$user:$user" "$work/hello"
 export HOME="$work/home"
-su -m "$user" -c "fba build '$work/hello/fba.json'"
+CARGO_PROFILE_RELEASE_OPT_LEVEL=0 su -m "$user" -c "fba build '$work/hello/fba.json'"
 fba install --allow-unsigned "$work/hello/dist/$id.fba"
 
 service dbus onestatus >/dev/null 2>&1 || service dbus onestart
@@ -82,16 +82,21 @@ import sys
 import time
 import gi
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi
-from gi.repository import Gio
+from gi.repository import Atspi, Gio, GLib
 
 def activate(node, name):
-    if node.get_name() == name and node.get_n_actions() > 0:
-        return node.do_action(0)
-    for index in range(node.get_child_count()):
-        child = node.get_child_at_index(index)
-        if child is not None and activate(child, name):
-            return True
+    try:
+        if node.get_name() == name:
+            action = node.get_action_iface()
+            if action is not None and action.get_n_actions() > 0:
+                return action.do_action(0)
+        for index in range(node.get_child_count()):
+            child = node.get_child_at_index(index)
+            if child is not None and activate(child, name):
+                return True
+    except GLib.Error:
+        # A window can close while the accessibility tree is being read.
+        return False
     return False
 
 while True:
@@ -157,13 +162,15 @@ app_pid() {
 
 sleep 2
 open_menu about
-about=$(wait_for window --name '^About Hello World$')
+wait_for window --name '^About Hello World$' >/dev/null
 open_menu toggle
+wait_for test ! -e "$work/home/toggle"
 dialog=$(wait_for prompt)
 xdotool windowfocus "$dialog" key Escape
 wait_for permission on
 sleep .5
 open_menu toggle
+wait_for test ! -e "$work/home/toggle"
 authenticate
 wait_for permission off
 
@@ -179,9 +186,9 @@ wait_for sh -c '! jls -j fba_HelloUI >/dev/null 2>&1'
 open_menu remove
 wait_for test ! -e "$work/home/remove"
 open_menu confirm
+wait_for test ! -e "$work/home/confirm"
 authenticate
-wait_for test ! -e "$entry"
-test ! -L "$entry"
+wait_for test ! -L "$entry"
 test ! -e "/var/db/fba/apps/$id"
 test -d "/var/db/fba/data/$uid/$id"
 policy_state > "$work/firewall-after"
