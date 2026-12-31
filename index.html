@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <header class="shell">
   <a class="brand" href="./" aria-label="FBA Runtime home"><span>F</span> FBA Runtime</a>
-  <nav aria-label="Primary"><a href="#workflow">Workflow</a><a href="https://github.com/r-FreeBSD/fba-runtime">GitHub ↗</a></nav>
+  <nav aria-label="Primary"><a href="#workflow">Workflow</a><a href="#app-settings">App settings</a><a href="https://github.com/r-FreeBSD/fba-runtime">GitHub ↗</a></nav>
 </header>
 <main class="shell">
   <section class="hero">
@@ -37,6 +37,22 @@ fba info examples/hello-ui/dist/org.r-freebsd.HelloUI.fba
 
 <span># Run after administrator installation</span>
 fba run org.r-freebsd.HelloUI</code></pre>
+  </section>
+  <section class="section app-settings" id="app-settings">
+    <div>
+      <h2>Manage an installed app</h2>
+      <p>Preview the About window with Hello World. Check the app's version and turn permissions such as internet access and graphics acceleration on or off for your account. Changes apply the next time the app starts.</p>
+      <pre><code>fba about org.r-freebsd.HelloUI</code></pre>
+      <p><a href="https://github.com/r-FreeBSD/fba-runtime/pull/7">View the About feature preview on GitHub →</a></p>
+      <figure>
+        <a href="assets/hello-world-uninstall.png"><img src="assets/hello-world-uninstall.png" width="689" height="181" alt="Uninstall Hello World confirmation with Cancel and Uninstall buttons" loading="lazy"></a>
+        <figcaption>Uninstall asks for confirmation and keeps saved app data.</figcaption>
+      </figure>
+    </div>
+    <figure>
+      <a href="assets/hello-world-about.png"><img src="assets/hello-world-about.png" width="560" height="800" alt="Hello World About panel showing internet access off and graphics acceleration on" loading="lazy"></a>
+      <figcaption>The About window with Hello World example settings.</figcaption>
+    </figure>
   </section>
   <section class="capabilities" aria-label="Runtime capabilities">
     <article><h3>Scoped permissions</h3><p>Networking defaults to off. Internet access depends on the administrator’s existing PF policy. Wayland and user-approved file access are separate grants.</p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/NETWORK.md">Network policy →</a></article>

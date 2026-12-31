@@ -28,6 +28,11 @@ li strong,li small { display:block; }
 .symbol { color:var(--accent); font-size:1.25rem; width:30px; flex:none; text-align:center; }
 .tag { color:var(--accent); margin-inline-start:auto; font-family:monospace; }
 .section, footer { border-top:1px solid var(--line); }
+.app-settings { align-items:start; }
+.app-settings pre { margin-bottom:14px; }
+.app-settings figure { margin:0; }
+.app-settings img { display:block; width:100%; height:auto; border:1px solid var(--line); border-radius:12px; }
+.app-settings figcaption { margin:10px 0 0; font-size:.88rem; }
 pre { margin:0; overflow:auto; padding:20px; border-radius:12px; border:1px solid var(--line); background:#0c111b; font-size:.85rem; }
 pre span { color:var(--muted); }
 .capabilities { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; padding-bottom:46px; }
