@@ -145,6 +145,13 @@ class FileChooserTests(unittest.TestCase):
             time.sleep(0.01)
         return replies
 
+    def test_stock_app_can_register_its_name_on_the_private_bus(self):
+        self.portal.own(self.client, "org.xfce.mousepad")
+        with self.assertRaises(GLib.Error):
+            self.portal.own(self.client, "org.freedesktop.secrets")
+        with self.assertRaisesRegex(RuntimeError, "name is unavailable"):
+            self.portal.own(self.client, self.portal.BUS)
+
     def test_standard_open_returns_only_session_uris(self):
         _, replies = self.begin("OpenFile", "two_files", {"multiple": GLib.Variant("b", True)})
         self.assertTrue(self.wait(replies))

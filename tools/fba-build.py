@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile trusted application source and package a native FreeBSD ELF bundle."""
+"""Package a trusted native FreeBSD application from source or an installed package."""
 import argparse
 import gzip
 import hashlib
@@ -105,8 +105,8 @@ def copy_libraries(image, libraries):
         target.symlink_to(os.path.relpath(image_path(image, str(resolved)[1:]), target.parent))
 
 
-def package_licenses(image, libraries, rust=False):
-    packages = set()
+def package_licenses(image, libraries, app_package=None, rust=False):
+    packages = {app_package} if app_package else set()
     for library in libraries:
         if str(library).startswith("/usr/local/"):
             result = subprocess.run(["pkg", "which", "-q", str(library.resolve())],
@@ -119,7 +119,8 @@ def package_licenses(image, libraries, rust=False):
         source = Path("/usr/local/share/licenses") / package
         if not source.is_dir():
             raise ValueError(f"Package license notices are unavailable: {package}")
-        shutil.copytree(source, image / "licenses/native" / package)
+        target = "licenses/application" if package == app_package else f"licenses/native/{package}"
+        shutil.copytree(source, image / target)
         records.append(subprocess.check_output(["pkg", "query", "%n %v %o %L", package], text=True).strip())
     if rust:
         copy_file(Path("/usr/local/share/doc/rust/COPYRIGHT-library.html"),
@@ -197,7 +198,13 @@ def build(recipe_path, output=None):
     if not isinstance(resources, list) or any(not isinstance(item, dict) or not all(isinstance(item.get(key), str) for key in ("source", "target")) for item in resources):
         raise ValueError("build.resources requires source and target strings")
     command = config.get("command")
-    if not isinstance(command, list) or not command or any(not isinstance(arg, str) or not arg for arg in command):
+    package = config.get("package")
+    if "package" in config:
+        if not isinstance(package, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+_.-]*", package):
+            raise ValueError("build.package must name an installed FreeBSD package")
+        if "command" in config or not Path(config["binary"]).is_absolute():
+            raise ValueError("build.package requires an absolute build.binary and no build.command")
+    elif not isinstance(command, list) or not command or any(not isinstance(arg, str) or not arg for arg in command):
         raise ValueError("build.command must be a nonempty argument array")
     if not re.fullmatch(r"org\.r-freebsd\.[A-Za-z0-9][A-Za-z0-9.-]*", app["id"]):
         raise ValueError("Invalid app ID")
@@ -205,9 +212,16 @@ def build(recipe_path, output=None):
         raise ValueError("app.command must be absolute inside the image")
     output = Path(output).resolve() if output else project / "dist" / (app["id"] + ".fba")
     output.parent.mkdir(parents=True, exist_ok=True)
-    print("Compile:", " ".join(command), flush=True)
-    subprocess.run(command, cwd=project, check=True)
+    if command:
+        print("Compile:", " ".join(command), flush=True)
+        subprocess.run(command, cwd=project, check=True)
     binary = (project / config["binary"]).resolve(strict=True)
+    app_package = None
+    if package:
+        app_package = subprocess.check_output(["pkg", "query", "%n-%v", package], text=True).strip()
+        owner = subprocess.run(["pkg", "which", "-q", str(binary)], capture_output=True, text=True)
+        if not app_package or owner.returncode or owner.stdout.strip() != app_package:
+            raise ValueError(f"{binary} is not owned by the installed package {package}")
     with binary.open("rb") as stream:
         if stream.read(4) != b"\x7fELF":
             raise ValueError("The compiled application must be a native ELF executable")
@@ -232,8 +246,9 @@ def build(recipe_path, output=None):
                               if declared.get(image_path(image, str(path)[1:])) != path.resolve(strict=True)])
         for source, target in files:
             copy_file(source, image_path(image, target))
-        rust = rust_licenses(project, image)
-        packages = package_licenses(image, libraries, (project / "Cargo.toml").is_file())
+        rust = [] if package else rust_licenses(project, image)
+        packages = package_licenses(image, libraries, app_package,
+                                    rust=not package and (project / "Cargo.toml").is_file())
         if "nested-x11" in app["permissions"]["devices"]:
             socket_dir = image_path(image, "tmp/.X11-unix")
             socket_dir.parent.mkdir(parents=True, exist_ok=True)
