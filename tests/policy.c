@@ -3,8 +3,92 @@
 #undef main
 #include <assert.h>
 
+static struct in_addr
+test_ip(const char *text)
+{
+	struct in_addr address;
+	assert(inet_pton(AF_INET, text, &address) == 1);
+	return address;
+}
+
+static void
+test_network_allowlist(void)
+{
+	const char *blocked[] = {
+		"0.0.0.0", "0.255.255.255", "10.0.0.0", "10.255.255.255",
+		"100.64.0.0", "100.127.255.255", "127.0.0.0", "127.255.255.255",
+		"169.254.0.0", "169.254.255.255", "172.16.0.0", "172.31.255.255",
+		"192.0.0.0", "192.0.2.255", "192.168.0.0", "192.168.255.255",
+		"198.18.0.0", "198.19.255.255", "198.51.100.0", "203.0.113.255",
+		"224.0.0.0", "255.255.255.255",
+	};
+	const char *public[] = {
+		"1.0.0.0", "9.255.255.255", "11.0.0.0", "100.63.255.255", "100.128.0.0",
+		"126.255.255.255", "128.0.0.0", "169.253.255.255", "169.255.0.0",
+		"172.15.255.255", "172.32.0.0", "192.0.1.0", "192.0.3.0",
+		"192.167.255.255", "192.169.0.0", "198.17.255.255", "198.20.0.0", "223.255.255.255",
+	};
+	for (size_t i = 0; i < sizeof(blocked) / sizeof(blocked[0]); i++)
+		assert(!public_ipv4(ntohl(test_ip(blocked[i]).s_addr)));
+	for (size_t i = 0; i < sizeof(public) / sizeof(public[0]); i++)
+		assert(public_ipv4(ntohl(test_ip(public[i]).s_addr)));
+
+	struct in_addr remote = test_ip("1.1.1.1"), dns = test_ip("192.168.1.1");
+	struct sockaddr_in local = { .sin_family = AF_INET, .sin_addr = remote };
+	struct ifaddrs cached = { .ifa_addr = (struct sockaddr *)&local };
+	SlirpConfig config = { .vdhcp_start = test_ip("10.253.0.2") };
+	/* Ethernet type, IPv4 header and length, TCP protocol, port, and header length. */
+	unsigned char tcp[54] = {
+		[12] = 8, [14] = 0x45, [17] = 40, [20] = 0x40, [23] = IPPROTO_TCP,
+		[36] = 1, [37] = 187, [46] = 0x50,
+	};
+	memcpy(tcp + 26, &config.vdhcp_start, sizeof(config.vdhcp_start));
+	memcpy(tcp + 30, &remote, sizeof(remote));
+	assert(network_frame_allowed(tcp, sizeof(tcp), &config, dns, NULL));
+	assert(!network_frame_allowed(tcp, sizeof(tcp), &config, dns, &cached));
+	assert(!network_frame_allowed(tcp, 13, &config, dns, NULL));
+	assert(!network_frame_allowed(tcp, sizeof(tcp) - 1, &config, dns, NULL));
+
+	const struct { size_t offset; unsigned char value; } malformed[] = {
+		{13, 0xdd}, {14, 0x46}, {17, 39}, {17, 41}, {20, 0x20}, {21, 1},
+		{23, IPPROTO_ICMP}, {29, 3}, {46, 0x40}, {46, 0x60},
+	};
+	for (size_t i = 0; i < sizeof(malformed) / sizeof(malformed[0]); i++) {
+		unsigned char copy[sizeof(tcp)];
+		memcpy(copy, tcp, sizeof(copy));
+		copy[malformed[i].offset] = malformed[i].value;
+		assert(!network_frame_allowed(copy, sizeof(copy), &config, dns, NULL));
+	}
+
+	unsigned char udp[42];
+	memcpy(udp, tcp, sizeof(udp));
+	udp[17] = 28;
+	udp[23] = IPPROTO_UDP;
+	udp[39] = 8;
+	assert(network_frame_allowed(udp, sizeof(udp), &config, dns, NULL));
+	udp[39] = 9;
+	assert(!network_frame_allowed(udp, sizeof(udp), &config, dns, NULL));
+	udp[39] = 8;
+
+	memcpy(tcp + 30, &dns, sizeof(dns));
+	memcpy(udp + 30, &dns, sizeof(dns));
+	assert(!network_frame_allowed(tcp, sizeof(tcp), &config, dns, NULL));
+	assert(!network_frame_allowed(udp, sizeof(udp), &config, dns, NULL));
+	tcp[36] = udp[36] = 0;
+	tcp[37] = udp[37] = 53;
+	assert(network_frame_allowed(tcp, sizeof(tcp), &config, dns, NULL));
+	assert(network_frame_allowed(udp, sizeof(udp), &config, dns, NULL));
+	assert(!network_frame_allowed(tcp, sizeof(tcp), &config, remote, NULL));
+	assert(!network_frame_allowed(udp, sizeof(udp), &config, remote, NULL));
+
+	unsigned char arp[42] = { [12] = 8, [13] = 6 };
+	assert(network_frame_allowed(arp, sizeof(arp), &config, dns, NULL));
+	assert(!network_frame_allowed(arp, sizeof(arp) - 1, &config, dns, NULL));
+}
+
 int main(void)
 {
+	test_network_allowlist();
 	assert(valid_id("org.r-freebsd.SelectionTest"));
 	assert(!valid_id("org.r-freebsd../outside"));
 	assert(!valid_id("org.r-freebsd.a..b"));
@@ -105,6 +189,10 @@ int main(void)
 	    record.lease == 3 && record.phase == NETWORK_CREATING);
 	assert(parse_session("fba-session-2 org.r-freebsd.HelloUI 3 2\n", jailname, &record) &&
 	    record.lease == 3 && record.phase == NETWORK_TAGGED);
+	assert(!record.limited);
+	assert(parse_session("fba-session-3 org.r-freebsd.HelloUI -1 0 1\n", jailname, &record) &&
+	    record.limited);
+	assert(!parse_session("fba-session-3 org.r-freebsd.HelloUI -1 0 2\n", jailname, &record));
 	assert(parse_session("fba-session-2 org.r-freebsd.HelloUI -2 0\n", jailname, &record) &&
 	    record.lease == USER_NETWORK_LEASE && record.phase == NETWORK_RESERVED);
 	assert(parse_session("fba-session-2 org.r-freebsd.HelloUI -2 2\n", jailname, &record) &&

@@ -289,12 +289,12 @@ network_preflight(AppNetwork *net, const char *jailname, const char *id)
 		/* These addresses exist only inside this app's jail and broker. */
 		network_addresses(net, 0);
 		net->lease = USER_NETWORK_LEASE;
-		return record_session(jailname, id, net->lease, NETWORK_RESERVED);
+		return record_session(jailname, id, net->lease, NETWORK_RESERVED, false);
 	}
 	char *output = malloc(MAX_PF_OUTPUT);
 	int lock = lock_pf();
 	bool ok = output != NULL && lock != -1 && inspect_network(net, jailname, output) &&
-	    record_session(jailname, id, net->lease, NETWORK_RESERVED);
+	    record_session(jailname, id, net->lease, NETWORK_RESERVED, false);
 	if (!ok && net->lease_lock > 0) {
 		close(net->lease_lock);
 		net->lease_lock = 0;
@@ -336,7 +336,7 @@ prepare_user_tap(AppNetwork *net, const char *jailname, const char *id)
 		return false;
 	struct ifreq request = { 0 };
 	strlcpy(request.ifr_name, "tap", sizeof(request.ifr_name));
-	bool created = record_session(jailname, id, net->lease, NETWORK_CREATING) &&
+	bool created = record_session(jailname, id, net->lease, NETWORK_CREATING, false) &&
 	    ioctl(control, SIOCIFCREATE2, &request) == 0;
 	close(control);
 	if (!created)
@@ -348,7 +348,7 @@ prepare_user_tap(AppNetwork *net, const char *jailname, const char *id)
 	snprintf(device, sizeof(device), "/dev/%s", net->host);
 	char *describe[] = { "/sbin/ifconfig", net->host, "description", marker, NULL };
 	if (run_command(describe[0], describe, NULL) != 0 ||
-	    !record_session(jailname, id, net->lease, NETWORK_TAGGED))
+	    !record_session(jailname, id, net->lease, NETWORK_TAGGED, false))
 		return false;
 	net->tap_fd = open(device, O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
 	return net->tap_fd != -1;
@@ -391,7 +391,7 @@ network_start(AppNetwork *net, const char *jailname, const char *id)
 	if (run_command(module[0], module, NULL) != 0) return false;
 	int control = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if (control == -1) return false;
-	if (!record_session(jailname, id, net->lease, NETWORK_CREATING)) {
+	if (!record_session(jailname, id, net->lease, NETWORK_CREATING, false)) {
 		close(control);
 		return false;
 	}
@@ -412,7 +412,7 @@ network_start(AppNetwork *net, const char *jailname, const char *id)
 	snprintf(marker, sizeof(marker), "fba:%s", jailname);
 	char *describe[] = { "/sbin/ifconfig", net->host, "description", marker, NULL };
 	if (run_command(describe[0], describe, NULL) != 0 ||
-	    !record_session(jailname, id, net->lease, NETWORK_TAGGED))
+	    !record_session(jailname, id, net->lease, NETWORK_TAGGED, false))
 		return false;
 
 	char *interfaces[] = { "/sbin/pfctl", "-i", net->host, "-s", "Interfaces", "-v", NULL };

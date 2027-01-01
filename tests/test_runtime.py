@@ -75,6 +75,21 @@ class RuntimeTests(unittest.TestCase):
         if appdir.exists():
             shutil.rmtree(appdir)
 
+    def clean_state(self, state):
+        if not state.exists():
+            return
+        if Path("/usr/local/etc/fba/require-resource-limits").is_file():
+            data = state.parent.parent
+            parent = subprocess.check_output(["df", "-P", str(data)], text=True).splitlines()[-1].split()[0]
+            dataset = f"{parent}/{state.parent.name}-{state.name}"
+            mounted = subprocess.check_output(["df", "-P", str(state)], text=True).splitlines()[-1].split()[0]
+            if mounted == dataset:
+                subprocess.run(["zfs", "destroy", dataset], check=True, timeout=10)
+                if state.exists():
+                    state.rmdir()
+                return
+        shutil.rmtree(state)
+
     def test_host_policy_contract(self):
         check = self.work / "policy-check"
         subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I/usr/local/include",
@@ -89,6 +104,141 @@ class RuntimeTests(unittest.TestCase):
                         "-L/usr/local/lib", "-o", str(check), str(ROOT / "tests/selection.c"),
                         "-lucl", "-larchive", "-lcrypto", "-ljail", "-lslirp"], check=True)
         subprocess.run([str(check)], check=True, capture_output=True, timeout=15)
+
+    @unittest.skipUnless(PRIVILEGED and os.geteuid() == 0 and
+                         os.environ.get("FBA_TEST_RESOURCE_LIMITS") == "1",
+                         "requires a disposable FreeBSD VM configured for FBA resource limits")
+    def test_app_resource_pressure_leaves_sibling_and_host_responsive(self):
+        data = Path("/var/db/fba/data")
+        uid = pwd.getpwnam("nobody").pw_uid
+        parent = subprocess.check_output(["df", "-P", str(data)], text=True).splitlines()[-1].split()[0]
+        marker = Path("/usr/local/etc/fba/require-resource-limits")
+        self.assertTrue(marker.is_file())
+        self.assertEqual(subprocess.check_output(["sysctl", "-n", "kern.racct.enable"], text=True).strip(), "1")
+        rules_before = subprocess.check_output(["rctl"], text=True)
+        def firewall_snapshot():
+            results = (subprocess.run(command, capture_output=True, timeout=5)
+                       for command in [["pfctl", "-sr"], ["pfctl", "-sn"],
+                                       ["sysctl", "-n", "net.inet.ip.forwarding"]])
+            return [(result.returncode, result.stdout, result.stderr) for result in results]
+
+        firewall_before = firewall_snapshot()
+        ids = [self.id + "Pressure", self.id + "Sibling"]
+        datasets = [f"{parent}/{uid}-{app_id}" for app_id in ids]
+        for app_id, fixture in zip(ids, ["resource-probe.c", "probe.c"]):
+            appdir = Path("/var/db/fba/apps") / app_id
+            state = data / str(uid) / app_id
+            self.assertFalse(appdir.exists())
+            self.assertFalse(state.exists())
+
+            self.addCleanup(self.clean_state, state)
+            self.addCleanup(self.clean_app, appdir)
+            probe = self.work / fixture.removesuffix(".c")
+            subprocess.run(["cc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
+                            "-o", str(probe), str(ROOT / "tests" / fixture)], check=True, timeout=15)
+            self.cli("install", "--allow-unsigned",
+                     self.bundle(manifest=dict(self.manifest, id=app_id), probe=probe.read_bytes()))
+
+        pressure_state = data / str(uid) / ids[0]
+        self.assertFalse(pressure_state.exists())
+        pressure_state.parent.mkdir(exist_ok=True, mode=0o755)
+        # An existing plain directory must never become unmetered app storage.
+        pressure_state.mkdir(mode=0o700)
+        os.chown(pressure_state, uid, pwd.getpwnam("nobody").pw_gid)
+        try:
+            denied = self.cli("run", "--user", "nobody", ids[0], success=False)
+            self.assertIn("quota-backed ZFS dataset", denied.stderr)
+        finally:
+            pressure_state.rmdir()
+        subprocess.run(["zfs", "create", "-o", "quota=32M", "-o", f"mountpoint={pressure_state}",
+                        datasets[0]], check=True, timeout=10)
+
+        # RSS enforcement terminates the over-budget process. Give it a separate
+        # run and start the sibling before allowing the resident pages to fault.
+        resident_only = pressure_state / "resident-only"
+        resident_only.touch()
+        command = [str(FBA), "run", "--user", "nobody"]
+        with subprocess.Popen([*command, ids[0]], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as resident:
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(resident.stdout, selectors.EVENT_READ)
+                    self.assertTrue(selector.select(timeout=15))
+                self.assertEqual(resident.stdout.readline(), b"resident-pressure-ready\n")
+                with subprocess.Popen([*command, ids[1]], stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as sibling:
+                    resident.stdin.write(b"x")
+                    resident.stdin.flush()
+                    subprocess.run(["dd", "if=/dev/zero", f"of={self.work / 'host-write'}",
+                                    "bs=1m", "count=1"], check=True, capture_output=True, timeout=3)
+                    result, error = sibling.communicate(timeout=10)
+                    self.assertEqual(sibling.returncode, 0, result + error)
+                    self.assertIn(b"jailed=1", result)
+                result, error = resident.communicate(timeout=15)
+                self.assertEqual(resident.returncode, 128 + signal.SIGKILL, result + error)
+                print("resident-limit-hit", flush=True)
+            finally:
+                if resident.poll() is None:
+                    resident.terminate()
+                    resident.communicate(timeout=20)
+        resident_only.unlink()
+
+        with subprocess.Popen([str(FBA), "run", "--user", "nobody", ids[0]],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as pressure:
+            try:
+                markers = bytearray()
+                with selectors.DefaultSelector() as selector:
+                    selector.register(pressure.stdout, selectors.EVENT_READ)
+                    for phase in ["process-limit-hit", "memory-limit-hit", "disk-limit-hit",
+                                  "cpu-pressure-ready", "swap-limit-hit"]:
+                        deadline = time.monotonic() + 25
+                        while phase.encode() not in markers:
+                            self.assertTrue(selector.select(max(0, deadline - time.monotonic())), markers)
+                            block = os.read(pressure.stdout.fileno(), 4096)
+                            if not block:
+                                self.fail(markers.decode() + pressure.communicate(timeout=10)[1].decode())
+                            markers.extend(block)
+                        # Timed host file I/O and a second app launch while pressure remains.
+                        subprocess.run(["dd", "if=/dev/zero", f"of={self.work / 'host-write'}",
+                                        "bs=1m", "count=1"], check=True, capture_output=True, timeout=3)
+                        sibling = subprocess.run([str(FBA), "run", "--user", "nobody", ids[1]],
+                                                 capture_output=True, text=True, timeout=10)
+                        self.assertEqual(sibling.returncode, 0, sibling.stdout + sibling.stderr)
+                        self.assertIn("jailed=1", sibling.stdout)
+                        self.assertIsNone(pressure.poll(), "pressure jail stopped before the sibling responded")
+                        if phase != "cpu-pressure-ready":
+                            pressure.stdin.write(b"x")
+                            pressure.stdin.flush()
+                tail, stderr = pressure.communicate(timeout=25)
+                self.assertEqual(pressure.returncode, 0, markers + tail + stderr)
+                print((markers + tail).decode(), end="", flush=True)
+            finally:
+                if pressure.poll() is None:
+                    pressure.terminate()
+                    pressure.communicate(timeout=20)
+
+        self.assertEqual(subprocess.check_output(["zfs", "get", "-Hp", "-o", "value", "quota",
+                                                  datasets[1]], text=True).strip(), str(1024 ** 3))
+        self.assertEqual(subprocess.check_output(["rctl"], text=True), rules_before)
+        sibling_jail = "fba_" + ids[1].removeprefix("org.r-freebsd.")
+        existing_rule = f"jail:{sibling_jail}:maxproc:deny=12"
+        subprocess.run(["rctl", "-a", existing_rule], check=True, timeout=5)
+        try:
+            denied = self.cli("run", "--user", "nobody", ids[1], success=False)
+            self.assertIn("pre-existing RCTL rules", denied.stderr)
+            self.assertIn(existing_rule, subprocess.check_output(["rctl"], text=True))
+        finally:
+            subprocess.run(["rctl", "-r", existing_rule], check=True, timeout=5)
+
+        # Recreate the durable record and the rule from an interrupted launch.
+        session = Path("/var/db/fba/sessions") / sibling_jail
+        session.write_text(f"fba-session-3 {ids[1]} -1 0 1\n")
+        subprocess.run(["rctl", "-a", f"jail:{sibling_jail}:maxproc:deny=64"], check=True, timeout=5)
+        recovered = self.cli("run", "--user", "nobody", ids[1])
+        self.assertIn("Cleaned up after an interrupted run", recovered.stderr)
+        self.assertIn("jailed=1", recovered.stdout)
+        self.assertEqual(subprocess.check_output(["rctl"], text=True), rules_before)
+        self.assertEqual(firewall_snapshot(), firewall_before)
 
     def test_manifest_is_literal_data(self):
         self.manifest["name"] = "${FBA_TEST_LITERAL}"
@@ -140,7 +290,8 @@ class RuntimeTests(unittest.TestCase):
     @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_AUTH_HELPER") == "1",
                          "requires installed helper in a disposable FreeBSD VM")
     def test_save_portal_jail_permission_update_and_rollback(self):
-        import importlib.util, secrets, socket, time
+        import importlib.util, resource, secrets, socket, time
+        pressure = os.environ.get("FBA_TEST_BROKER_PRESSURE") == "1"
         spec = importlib.util.spec_from_file_location("save_broker", ROOT / "tools/fba-portal.py")
         portal = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(portal)
@@ -153,10 +304,18 @@ class RuntimeTests(unittest.TestCase):
         state = Path("/var/db/fba/data") / str(account.pw_uid) / self.id
         self.assertFalse(appdir.exists())
         self.assertFalse(state.exists())
+        self.addCleanup(self.clean_state, state)
         self.addCleanup(self.clean_app, appdir)
-        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        if Path("/usr/local/etc/fba/require-resource-limits").is_file():
+            # Include the persistent dataset in the before/after mount snapshots.
+            data = state.parent.parent
+            dataset = subprocess.check_output(["df", "-P", str(data)], text=True).splitlines()[-1].split()[0]
+            state.parent.mkdir(mode=0o755, exist_ok=True)
+            subprocess.run(["zfs", "create", "-o", "quota=1G", "-o", f"mountpoint={state}",
+                            f"{dataset}/{state.parent.name}-{state.name}"], check=True, timeout=10)
         probe = self.work / "save-probe"
         subprocess.run(["cc", "-static", "-Wall", "-Wextra", "-Werror", "-o", str(probe),
+                        *(["-DFBA_BROKER_PRESSURE"] if pressure else []),
                         '-DFBA_HOST_FILE="' + str(exports) + '"', str(ROOT / "tests/save-probe.c")], check=True)
         before = [subprocess.check_output(command) for command in
                   (["mount", "-p"], ["jls", "-n"], ["ifconfig", "-l"], ["devfs", "rule", "showsets"],
@@ -230,10 +389,31 @@ class RuntimeTests(unittest.TestCase):
                             os.initgroups(account.pw_name, account.pw_gid)
                             os.setgid(account.pw_gid)
                             os.setuid(account.pw_uid)
-                            connection, _ = sockets[-1].accept()
-                            with connection:
-                                portal.handle_request(connection, True, lambda: {
-                                    "destination": portal.selected_destination(destination)})
+                            if pressure:
+                                # Time out the partial upload quickly; keep production's byte cap.
+                                portal.SAVE_SECONDS = 2
+                            targets = [destination]
+                            if pressure:
+                                large = destination.with_suffix(".large")
+                                targets = [destination, destination, large, destination]
+                            for attempt, target in enumerate(targets):
+                                if pressure and attempt == 2:
+                                    baseline_rss = int(subprocess.check_output(
+                                        ["/bin/ps", "-p", str(os.getpid()), "-o", "rss="], timeout=3))
+                                    portal.SAVE_SECONDS = 15
+                                connection, _ = sockets[-1].accept()
+                                with connection:
+                                    portal.handle_request(connection, True, lambda: {
+                                        "destination": portal.selected_destination(target)})
+                                if pressure and attempt < 2 and (
+                                        target.exists() or any(exports.glob(".fba-save-*"))):
+                                    os._exit(2)
+                            if pressure:
+                                peak_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                                growth = max(0, peak_rss - baseline_rss)
+                                print(f"Save As broker peak RSS growth = {growth} KiB", flush=True)
+                                if peak_rss == 0 or growth > 8192:
+                                    os._exit(3)
                             os._exit(0)
                         except BaseException:
                             os._exit(1)
@@ -244,6 +424,8 @@ class RuntimeTests(unittest.TestCase):
                 self.assertIn(b"save=confirmed" if enabled else b"save=denied", error)
                 self.assertIn(b"jailed=1 host-folder=hidden", error)
                 if enabled:
+                    if pressure:
+                        self.assertEqual(destination.with_suffix(".large").stat().st_size, 64 * 1024 * 1024)
                     self.assertEqual(destination.read_bytes(), b"synthetic jail export\n")
                     self.assertEqual(destination.stat().st_uid, account.pw_uid)
                     self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
@@ -771,6 +953,35 @@ class RuntimeTests(unittest.TestCase):
             subprocess.run(["/usr/local/libexec/fba-desktop-helper", "permission", self.id, "network", value],
                            env=desktop_env, check=True, capture_output=True, timeout=15)
             self.assertIn(evidence, run_app())
+        # An unexpected broker exit must stop the app and release the jail.
+        subprocess.run(["cc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-DFBA_TEST_SLEEP", "-o", str(probe),
+                        str(ROOT / "tests/network-probe.c")], check=True)
+        self.manifest["version"] = "2"
+        self.cli("update", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        process = subprocess.Popen([str(FBA), "run", "--user", "nobody", self.id],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                self.assertTrue(selector.select(timeout=15))
+                self.assertIn("dns=ok", process.stdout.readline())
+            ps = subprocess.check_output(["ps", "-ax", "-o", "pid=", "-o", "ppid=", "-o", "jid="], text=True)
+            brokers = [int(child) for child, parent, jid in map(str.split, ps.splitlines())
+                       if int(parent) == process.pid and int(jid) == 0]
+            self.assertEqual(len(brokers), 1, ps)
+            os.kill(brokers[0], signal.SIGKILL)
+            output, error = process.communicate(timeout=20)
+            self.assertEqual(process.returncode, os.EX_UNAVAILABLE, output + error)
+            self.assertIn("The app's Internet service closed unexpectedly", error)
+            cleaned = subprocess.run(["jls", "-j", "fba_" + self.id.removeprefix("org.r-freebsd.")],
+                                     capture_output=True, timeout=5)
+            self.assertNotEqual(cleaned.returncode, 0)
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.communicate(timeout=20)
+
         self.assertFalse(pfdev.exists(), "FBA loaded PF on a stock host")
         self.assertEqual(before, [subprocess.check_output(command) for command in snapshots])
         self.assertEqual(config, pfconf.read_bytes() if pfconf.exists() else None)
@@ -790,7 +1001,7 @@ class RuntimeTests(unittest.TestCase):
         self.addCleanup(self.clean_app, appdir)
         state = Path("/var/db/fba/data") / str(pwd.getpwnam("nobody").pw_uid) / self.id
         self.assertFalse(state.exists())
-        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        self.addCleanup(self.clean_state, state)
         probe = self.work / "network-probe"
         for sleeping in (False, True):
             subprocess.run(["cc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
@@ -849,7 +1060,7 @@ class RuntimeTests(unittest.TestCase):
             appdir = Path("/var/db/fba/apps") / app_id
             self.assertFalse(appdir.exists())
             self.assertFalse((data / app_id).exists())
-            self.addCleanup(lambda path=data / app_id: shutil.rmtree(path) if path.exists() else None)
+            self.addCleanup(self.clean_state, data / app_id)
             self.addCleanup(self.clean_app, appdir)
             self.cli("install", "--allow-unsigned",
                      self.bundle(manifest=dict(self.manifest, id=app_id), probe=probe.read_bytes()))
@@ -929,7 +1140,7 @@ class RuntimeTests(unittest.TestCase):
         appdir = Path("/var/db/fba/apps") / self.id
         state = Path("/var/db/fba/data/65534") / self.id
         self.assertFalse(appdir.exists()); self.assertFalse(state.exists())
-        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+        self.addCleanup(self.clean_state, state)
         self.addCleanup(self.clean_app, appdir)
         self.manifest["permissions"]["network"] = True
         self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))

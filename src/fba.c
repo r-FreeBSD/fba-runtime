@@ -33,6 +33,7 @@
 #include <sys/mount.h>
 #include <sys/procctl.h>
 #include <sys/resource.h>
+#include <sys/rctl.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -51,6 +52,7 @@
 #define FBA_PREFIX "/usr/local"
 #endif
 #define FBA_DB "/var/db/fba/apps"
+#define FBA_DATA "/var/db/fba/data"
 #define FBA_JAILDIR "/var/db/fba/appjail/jails"
 #define FBA_KEYS FBA_PREFIX "/etc/fba/keys"
 #define MAX_MANIFEST (64 * 1024)
@@ -1252,32 +1254,39 @@ app_idle(const char *appdir, const char *id)
 	return true;
 }
 
+static int open_quota_state(const char *, const char *, uid_t, gid_t);
+
 static bool
-prepare_state(const char *id, const struct passwd *pw, const char *root,
-	char source[PATH_MAX], char target[PATH_MAX])
+prepare_state(const char *id, uid_t uid, gid_t gid, const char *root,
+	char source[PATH_MAX], char target[PATH_MAX], bool limited)
 {
 	char parent[PATH_MAX];
 	struct stat st;
-	if (!ensure_directory("/var/db/fba/data", 0755) ||
-	    snprintf(parent, sizeof(parent), "/var/db/fba/data/%u", (unsigned)pw->pw_uid) >=
+	if (!ensure_directory(FBA_DATA, 0755) ||
+	    snprintf(parent, sizeof(parent), FBA_DATA "/%u", (unsigned)uid) >=
 	    (int)sizeof(parent) || !ensure_directory(parent, 0755) ||
 	    snprintf(source, PATH_MAX, "%s/%s", parent, id) >= PATH_MAX ||
 	    snprintf(target, PATH_MAX, "%s/.fba-state", root) >= PATH_MAX)
 		return false;
-	int fd = open(source, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	int fd = limited ? open_quota_state(source, id, uid, gid) :
+	    open(source, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (limited && fd == -1) {
+		fprintf(stderr, "App storage requires a mounted, quota-backed ZFS dataset; see the administrator setup guide\n");
+		return false;
+	}
 	if (fd == -1 && errno == ENOENT) {
 		if (!create_directory(source, 0700))
 			return false;
 		fd = open_owned_directory(AT_FDCWD, source);
 		if (fd == -1)
 			return false;
-		if (fchown(fd, pw->pw_uid, pw->pw_gid) == -1) {
+		if (fchown(fd, uid, gid) == -1) {
 			close(fd);
 			return false;
 		}
 	}
 	bool safe = fd >= 0 && fstat(fd, &st) == 0 &&
-	    st.st_uid == pw->pw_uid && (st.st_mode & 077) == 0;
+	    st.st_uid == uid && (st.st_mode & 077) == 0;
 	if (fd >= 0)
 		close(fd);
 	if (!safe || !ensure_directory(target, 0755)) {
@@ -1578,16 +1587,38 @@ list_apps(void)
 	return 0;
 }
 
-/* On cancellation, ask the child to stop and kill it only after the grace period. */
+static void
+report_network_exit(void)
+{
+	fprintf(stderr, "The app's Internet service closed unexpectedly\n");
+	if (desktop_lifetime >= 0) {
+		const char message[] = "FBA_NETWORK_FAILED\n";
+		struct sigaction ignore = { .sa_handler = SIG_IGN }, saved;
+		sigemptyset(&ignore.sa_mask);
+		if (sigaction(SIGPIPE, &ignore, &saved) == 0) {
+			(void)write(desktop_lifetime, message, sizeof(message) - 1);
+			sigaction(SIGPIPE, &saved, NULL);
+		}
+	}
+}
+
+/* On cancellation or broker failure, give the app time to stop. */
 static int
-wait_process(pid_t pid, time_t grace)
+wait_process(pid_t pid, time_t grace, pid_t *broker)
 {
 	int wstatus;
-	bool asked = false;
+	bool asked = false, broker_failed = false;
 	struct timespec started = { 0 };
 	for (;;) {
 		desktop_cancelled();
-		if (interrupted) {
+		if (broker && *broker > 0) {
+			pid_t result = waitpid(*broker, NULL, WNOHANG);
+			if (result == *broker || (result == -1 && errno == ECHILD)) {
+				*broker = 0;
+				broker_failed = true;
+			}
+		}
+		if (interrupted || broker_failed) {
 			struct timespec now;
 			clock_gettime(CLOCK_MONOTONIC, &now);
 			if (grace > 0 && !asked) {
@@ -1605,6 +1636,10 @@ wait_process(pid_t pid, time_t grace)
 		struct timespec pause = { .tv_nsec = 50000000 };
 		nanosleep(&pause, NULL);
 	}
+	if (broker_failed) {
+		report_network_exit();
+		return EX_UNAVAILABLE;
+	}
 	if (WIFEXITED(wstatus))
 		return WEXITSTATUS(wstatus);
 	if (WIFSIGNALED(wstatus))
@@ -1615,7 +1650,7 @@ wait_process(pid_t pid, time_t grace)
 static int
 wait_child(pid_t pid)
 {
-	return wait_process(pid, 0);
+	return wait_process(pid, 0, NULL);
 }
 
 static int
@@ -1638,7 +1673,7 @@ run_command(const char *path, char *const argv[], char *const envp[])
 
 static int
 run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gid,
-	char *const envp[])
+	char *const envp[], pid_t *broker)
 {
 	pid_t pid = fork();
 	if (pid == -1)
@@ -1677,7 +1712,7 @@ run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gi
 		perror(m->command);
 		_exit(EX_UNAVAILABLE);
 	}
-	return wait_process(pid, APP_STOP_SECONDS);
+	return wait_process(pid, APP_STOP_SECONDS, broker);
 }
 
 static bool
@@ -1692,7 +1727,7 @@ valid_gui_token(const char *token)
 }
 
 static bool
-prepare_gui(const char *root, const char *state, const char *token, uid_t uid, const Manifest *m)
+prepare_gui(const char *root, const char *state, const char *token, uid_t uid, const Manifest *m, bool writable_documents)
 {
 	char session[PATH_MAX], path[PATH_MAX], link[PATH_MAX], target[96];
 	struct stat st;
@@ -1703,7 +1738,8 @@ prepare_gui(const char *root, const char *state, const char *token, uid_t uid, c
 	struct { const char *name; bool required; bool regular; } endpoints[] = {
 		{ "ready", true, true }, { "wayland-1", m->wayland, false },
 		{ "X0", !m->wayland, false }, { "authority", !m->wayland, true },
-		{ "portal", m->file_open, false }, { "save-portal", m->file_save, false }, { "bus", m->notifications || m->accessibility, false },
+		{ "portal", m->file_open, false }, { "xdg-bus", m->file_open || writable_documents, false },
+		{ "xdg-ready", m->file_open || writable_documents, true }, { "save-portal", m->file_save, false }, { "bus", m->notifications || m->accessibility, false },
 		{ "a11y", m->accessibility, false }
 	};
 	bool ready = false;
@@ -1738,21 +1774,123 @@ prepare_gui(const char *root, const char *state, const char *token, uid_t uid, c
 }
 
 enum NetworkPhase { NETWORK_RESERVED, NETWORK_CREATING, NETWORK_TAGGED };
-static bool record_session(const char *, const char *, int, enum NetworkPhase);
+static bool record_session(const char *, const char *, int, enum NetworkPhase, bool);
 static bool read_recorded_leases(bool *);
 
 #include "permissions.h"
 #include "access.h"
+#include "limits.h"
+
+#define FBA_DOCUMENTS "/var/db/fba/documents"
+
+static bool
+prepare_document_mount(const char *jail, uid_t uid, gid_t gid, char path[PATH_MAX])
+{
+	struct stat st;
+	char mountpoint[PATH_MAX];
+	if (lstat(FBA_PREFIX "/etc/fba/writable-documents", &st) == -1)
+		return errno == ENOENT;
+	if (!S_ISREG(st.st_mode) || st.st_uid != 0 || (st.st_mode & 022) ||
+	    !ensure_directory(FBA_DOCUMENTS, 0711) ||
+	    snprintf(mountpoint, sizeof(mountpoint), FBA_DOCUMENTS "/%s", jail) >= (int)sizeof(mountpoint))
+		return false;
+	int parent = open_owned_directory(AT_FDCWD, FBA_DOCUMENTS);
+	if (parent == -1)
+		return false;
+	if (mkdirat(parent, jail, 0700) == -1) {
+		close(parent);
+		return false;
+	}
+	int directory = open_owned_directory(parent, jail);
+	bool ok = directory != -1 && fchown(directory, uid, gid) == 0;
+	if (directory != -1)
+		close(directory);
+	if (ok)
+		strlcpy(path, mountpoint, PATH_MAX);
+	else
+		unlinkat(parent, jail, AT_REMOVEDIR);
+	close(parent);
+	return ok;
+}
+
+/* The installed app directory survives updates and is replaced on reinstall. */
+static bool
+document_identity(const char *appdir, char identity[33])
+{
+	int directory = open_owned_directory(AT_FDCWD, appdir);
+	if (directory == -1)
+		return false;
+	int fd = openat(directory, "document-identity", O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	bool ok = false;
+	if (fd == -1 && errno == ENOENT) {
+		unsigned char random[16];
+		arc4random_buf(random, sizeof(random));
+		for (size_t i = 0; i < sizeof(random); i++)
+			snprintf(identity + i * 2, 3, "%02x", random[i]);
+		fd = openat(directory, "document-identity",
+		    O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+		ok = fd != -1 && write(fd, identity, 32) == 32 && fsync(fd) == 0 && fsync(directory) == 0;
+		if (!ok && fd != -1)
+			unlinkat(directory, "document-identity", 0);
+	} else if (fd != -1) {
+		struct stat st;
+		ok = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0 && !(st.st_mode & 077) &&
+		    st.st_size == 32 && read(fd, identity, 32) == 32;
+		identity[32] = '\0';
+		ok = ok && valid_gui_token(identity);
+	}
+	if (fd != -1)
+		close(fd);
+	close(directory);
+	return ok;
+}
+
+static bool
+prepare_document_target(const char *root)
+{
+	int directory = open_owned_directory(AT_FDCWD, root);
+	if (directory == -1)
+		return false;
+	int mountpoint = -1;
+	if (mkdirat(directory, ".fba-documents", 0755) == 0 || errno == EEXIST)
+		mountpoint = open_owned_directory(directory, ".fba-documents");
+	close(directory);
+	if (mountpoint == -1)
+		return false;
+	close(mountpoint);
+	return true;
+}
+
+static bool
+mount_documents(char *source, const char *root)
+{
+	char target[PATH_MAX];
+	if (snprintf(target, sizeof(target), "%s/.fba-documents", root) >= (int)sizeof(target))
+		return false;
+	struct statfs *mounts;
+	int count = getmntinfo(&mounts, MNT_NOWAIT);
+	for (int i = 0; i < count; i++) {
+		if (!strcmp(mounts[i].f_mntonname, source) &&
+		    !strcmp(mounts[i].f_fstypename, "fusefs") &&
+		    !strcmp(mounts[i].f_mntfromname, "fba-documents")) {
+			char *args[] = { "/sbin/mount", "-t", "nullfs", "-o",
+			    "rw,nosuid,noexec,nocache", source, target, NULL };
+			return run_command(args[0], args, NULL) == 0;
+		}
+	}
+	return false;
+}
+
 #include "backend.h"
 
 static int
 run_app(const char *id, const char *username, const char *gui_token)
 {
 	char appdir[PATH_MAX], root[PATH_MAX];
-	char jailname[128];
+	char jailname[128], documents[PATH_MAX] = "", document_id[33] = "";
 	Manifest m;
 	struct passwd *pw;
-	bool mounted = false, clean = true;
+	bool mounted = false, clean = true, limits_recorded = false;
 	char state_source[PATH_MAX], state_target[PATH_MAX], device_target[PATH_MAX] = "", device_ruleset[16] = "";
 	int exit_code = EX_SOFTWARE, jid = -1;
 	AppNetwork net = { .tap_fd = -1 };
@@ -1786,24 +1924,34 @@ run_app(const char *id, const char *username, const char *gui_token)
 		fprintf(stderr, "GUI apps require ordinary-user fba run and a dedicated nested display\n");
 		return EX_USAGE;
 	}
+	int limited = resource_limits_enabled();
+	if (limited < 0) {
+		fprintf(stderr, "Invalid administrator resource limits configuration\n");
+		return EX_CONFIG;
+	}
 	if (m.network && !network_preflight(&net, jailname, id))
 		return EX_UNAVAILABLE;
-	if (!m.network && !record_session(jailname, id, -1, NETWORK_RESERVED)) {
+	if (!m.network && !record_session(jailname, id, -1, NETWORK_RESERVED, false)) {
 		fprintf(stderr, "Could not record the app session\n");
 		network_stop(&net, jailname);
 		return EX_IOERR;
 	}
 	if (!backend_prepare(&backend, jailname, root)) goto cleanup;
 	strlcpy(root, backend.root, sizeof(root));
-	if (!prepare_state(id, pw, root, state_source, state_target))
+	if (m.gui && m.file_save && (!prepare_document_mount(jailname, pw->pw_uid, pw->pw_gid, documents) ||
+	    (documents[0] && (!prepare_document_target(backend.root) || !document_identity(appdir, document_id))))) {
+		fprintf(stderr, "Could not prepare the private document mount\n");
+		goto cleanup;
+	}
+	if (!prepare_state(id, pw->pw_uid, pw->pw_gid, root, state_source, state_target, limited > 0))
 		goto cleanup;
 	if (m.gui) {
-		printf("FBA_SESSION {\"id\":\"%s\",\"uid\":%u,\"wayland\":%s,\"gpu\":%s,\"file_open\":%s,\"file_save\":%s,\"notifications\":%s,\"accessibility\":%s}\n",
+		printf("FBA_SESSION {\"id\":\"%s\",\"uid\":%u,\"wayland\":%s,\"gpu\":%s,\"file_open\":%s,\"file_save\":%s,\"notifications\":%s,\"accessibility\":%s,\"document_mount\":\"%s\",\"document_identity\":\"%s\"}\n",
 			m.id, (unsigned)pw->pw_uid, m.wayland ? "true" : "false", m.gpu ? "true" : "false",
-			m.file_open ? "true" : "false", m.file_save ? "true" : "false", m.notifications ? "true" : "false", m.accessibility ? "true" : "false");
+			m.file_open ? "true" : "false", m.file_save ? "true" : "false", m.notifications ? "true" : "false", m.accessibility ? "true" : "false", documents, document_id);
 		if (fflush(stdout) != 0 || (desktop_lifetime = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3)) == -1 ||
 			dup2(STDERR_FILENO, STDOUT_FILENO) == -1 ||
-			!prepare_gui(root, state_source, gui_token, pw->pw_uid, &m))
+			!prepare_gui(root, state_source, gui_token, pw->pw_uid, &m, documents[0] != '\0'))
 			goto cleanup;
 	}
 	if (snprintf(device_target, sizeof(device_target), "%s/dev", root) >= (int)sizeof(device_target) ||
@@ -1821,6 +1969,10 @@ run_app(const char *id, const char *username, const char *gui_token)
 	mounted = true;
 	if (run_command(mount_argv[0], mount_argv, NULL) != 0)
 		goto cleanup;
+	if (documents[0] && !mount_documents(documents, root)) {
+		fprintf(stderr, "Could not mount the private document view\n");
+		goto cleanup;
+	}
 	if (m.network && (!write_network_resolver(&net, root) || !network_start(&net, jailname, id))) {
 		fprintf(stderr, "Could not prepare the isolated app network\n");
 		goto cleanup;
@@ -1829,6 +1981,18 @@ run_app(const char *id, const char *username, const char *gui_token)
 	if (jid == -1 || interrupted) {
 		fprintf(stderr, "Could not create app jail: %s\n", jail_errmsg);
 		goto cleanup;
+	}
+	if (limited > 0) {
+		if (!jail_limits_available(jailname)) {
+			fprintf(stderr, "App jail resource limits require RACCT and a jail name without pre-existing RCTL rules\n");
+			goto cleanup;
+		}
+		if (!record_session(jailname, id, m.network ? net.lease : -1,
+		    m.network ? NETWORK_TAGGED : NETWORK_RESERVED, true))
+			goto cleanup;
+		limits_recorded = true;
+		if (!apply_jail_limits(jailname, false))
+			goto cleanup;
 	}
 	char *move_interface[] = { "/sbin/ifconfig", net.guest, "vnet", jailname, NULL };
 	if (m.network) {
@@ -1876,11 +2040,13 @@ run_app(const char *id, const char *username, const char *gui_token)
 		}
 		envp[n++] = m.file_save ? "FBA_SAVE_PORTAL_SOCKET=/.fba-session/save-portal" : "FBA_SAVE_PORTAL_SOCKET=";
 		envp[n++] = m.file_open ? "FBA_PORTAL_SOCKET=/.fba-session/portal" : "FBA_PORTAL_SOCKET=";
-		envp[n++] = (m.notifications || m.accessibility) ? "DBUS_SESSION_BUS_ADDRESS=unix:path=/.fba-session/bus" : "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent";
+		envp[n++] = (m.file_open || documents[0]) ? "DBUS_SESSION_BUS_ADDRESS=unix:path=/.fba-session/xdg-bus" :
+		    (m.notifications || m.accessibility) ? "DBUS_SESSION_BUS_ADDRESS=unix:path=/.fba-session/bus" :
+		    "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent";
 		envp[n++] = m.accessibility ? "AT_SPI_BUS_ADDRESS=unix:path=/.fba-session/a11y" : "AT_SPI_BUS_ADDRESS=unix:path=/nonexistent";
 	}
 	envp[n] = NULL;
-	exit_code = run_jailed(jid, &m, username, pw->pw_uid, pw->pw_gid, envp);
+	exit_code = run_jailed(jid, &m, username, pw->pw_uid, pw->pw_gid, envp, &net.broker);
 	if (interrupted)
 		exit_code = 128 + interrupted;
 cleanup:
@@ -1896,6 +2062,16 @@ cleanup:
 	if (!backend_stop(&backend)) {
 		fprintf(stderr, "Could not stop AppJail session %s; resources retained for administrator recovery\n", jailname);
 		return EX_OSERR;
+	}
+	if (limits_recorded && !apply_jail_limits(jailname, true)) {
+		fprintf(stderr, "App jail resource limits remain; administrator recovery required\n");
+		exit_code = EX_OSERR;
+		clean = false;
+	}
+	if (documents[0] && !release_documents(root, jailname)) {
+		fprintf(stderr, "FBA document cleanup failed; administrator recovery required\n");
+		exit_code = EX_OSERR;
+		clean = false;
 	}
 	if (!network_stop(&net, jailname)) {
 		fprintf(stderr, "FBA network cleanup failed; administrator recovery required\n");

@@ -18,6 +18,19 @@ gui_spec.loader.exec_module(gui)
 
 
 class GuiBoundaryTests(unittest.TestCase):
+    def test_broker_failure_reaches_desktop_launcher(self):
+        import os
+        from unittest.mock import Mock
+
+        read_fd, write_fd = os.pipe()
+        with os.fdopen(write_fd, "wb") as marker:
+            marker.write(b"FBA_NETWORK_FAILED\n")
+        with os.fdopen(read_fd, "rb") as control:
+            helper = Mock(stdout=control, returncode=os.EX_UNAVAILABLE)
+            helper.wait.return_value = os.EX_UNAVAILABLE
+            with self.assertRaisesRegex(RuntimeError, "Internet service closed unexpectedly"):
+                gui.wait_for_app(helper, [], None, None)
+
     def test_gui_refuses_root(self):
         with patch.object(gui.os, "geteuid", return_value=0), self.assertRaisesRegex(ValueError, "ordinary"):
             gui.launch("org.r-freebsd.Test")

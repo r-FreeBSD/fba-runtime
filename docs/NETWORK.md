@@ -31,7 +31,8 @@ bridged to the host network. The process opens ordinary outbound sockets as the
 launching user, so the host's outbound filtering still applies. No setup of
 PF, NAT or forwarding is needed. The private address is reused inside each
 separate network stack and is never assigned on a host interface. On exit, FBA stops the
-process and removes the TAP along with the jail.
+process and removes the TAP along with the jail. If the networking process
+stops unexpectedly, FBA reports the problem and closes the app session.
 
 Set **Internet access** in the app's **About → Permissions** panel. The change
 takes effect the next time the app opens and is limited to permissions granted

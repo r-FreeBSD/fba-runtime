@@ -22,12 +22,13 @@ licenselogic: "single"
 licenses: ["MIT"]
 deps: {
 MANIFEST
-for dependency in appjail libucl libslirp doas polkit python3 xephyr socat xauth sway xdg-dbus-proxy py312-pygobject gtk3; do
+for dependency in appjail libucl libslirp doas polkit python3 xephyr socat xauth sway dbus fusefs-libs3 xdg-dbus-proxy py312-pygobject gtk3; do
     pkg query '  "%n": { origin: "%o", version: "%v" },' "$dependency" >> "$work/manifest"
 done
 printf '}\n' >> "$work/manifest"
 cat > "$work/plist" <<'PLIST'
 @(root,wheel,0555) bin/fba
+@(root,wheel,0555) libexec/fba-xdg-documents
 @(root,wheel,0555) libexec/fba-run-helper
 @(root,wheel,0555) libexec/fba-permissions-helper
 @(root,wheel,0555) libexec/fba-desktop-helper
@@ -39,6 +40,7 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) libexec/fba-build.py
 @(root,wheel,0444) libexec/fba-gui.py
 @(root,wheel,0444) libexec/fba-portal.py
+@(root,wheel,0444) libexec/fba-xdg-portal.py
 @(root,wheel,0444) libexec/fba-about.py
 @(root,wheel,0444) share/polkit-1/actions/org.r-freebsd.fba.policy
 @(root,wheel,0444) share/doc/fba-runtime/README.md
@@ -53,6 +55,7 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) share/doc/fba-runtime/HELLO-UI.md
 @(root,wheel,0444) share/doc/fba-runtime/screenshots/hello-world-about.png
 @(root,wheel,0444) share/doc/fba-runtime/screenshots/hello-world-uninstall.png
+@(root,wheel,0444) share/doc/fba-runtime/screenshots/xdg-save-file.png
 @(root,wheel,0444) share/licenses/fba-runtime/LICENSE
 @(root,wheel,0444) share/examples/fba-runtime/doas.conf.sample
 PLIST

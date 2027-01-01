@@ -66,6 +66,28 @@ filename. The app cannot browse that folder or overwrite existing files.
 Read the [Save As walkthrough and app integration guide](docs/SAVE-AS.md).
 Saving works offline and does not change host firewall rules.
 
+## Control an app's access
+
+Open **About** from the launcher, or run `fba about org.r-freebsd.HelloUI`.
+Close the app before changing a switch and authenticate when prompted. Changes
+apply on its next launch and stay within the permissions declared by the bundle.
+See [desktop permissions](docs/DESKTOP.md#change-an-installed-apps-permissions).
+
+## Save and reopen approved documents
+
+Compatible apps can use standard XDG **SaveFile** and writable single-file
+opening when the administrator enables FBA's writable document view. You choose
+the file in a host dialog. The app can reopen that approved document on later
+launches of the same installation. Other files in the folder stay outside the
+grant. Replacement requires your confirmation.
+
+![Standard XDG SaveFile dialog demonstrated on FreeBSD](docs/screenshots/xdg-save-file.png)
+
+Standard SaveFile on FreeBSD with administrator-enabled document access.
+Read the [desktop document guide](docs/DESKTOP.md#standard-savefile-and-writable-documents)
+for permissions, limits and FreeBSD FUSE setup. Turning off **File Save** hides
+the writable view on the next launch. No firewall changes are needed for saving.
+
 ## More language examples
 
 The repository includes complete console samples with source, compiler commands,
@@ -92,8 +114,8 @@ bundle. Use the per-language examples as starting points for your recipe.
 On FreeBSD:
 
 ```sh
-pkg install appjail libucl libslirp doas polkit python3 xephyr socat xauth \
-  sway xdg-dbus-proxy py312-pygobject gtk3
+pkg install appjail libucl libslirp pkgconf fusefs-libs3 doas polkit python3 xephyr socat xauth \
+  sway dbus xdg-dbus-proxy py312-pygobject gtk3
 make
 # Run the install step as administrator, or stage it with DESTDIR.
 make install
@@ -106,7 +128,9 @@ The installation uses `PREFIX=LOCALBASE=/usr/local`. Use `DESTDIR` for staging; 
 against `libucl`, `libarchive`, `libcrypto`, `libjail`, and `libslirp` (4.9 or later). `libarchive` can come
 from base or ports; native package metadata records the library provider
 actually selected by the build. Build and staging do not change firewall or authorization policy.
-Install executables only into directories controlled by root.
+Install executables only into directories controlled by root. Administrators
+can enable [per-jail resource limits and app storage quotas](docs/BACKEND.md#resource-limits)
+on FreeBSD hosts with RACCT and ZFS.
 `make package` creates an experimental native package in `dist/`, recording the
 installed runtime dependency versions. Its file ownership is explicitly
 root/wheel even when built as an ordinary user.

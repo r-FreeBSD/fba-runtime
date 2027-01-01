@@ -82,6 +82,62 @@ launch cleans up the recorded session; see [BACKEND.md](BACKEND.md).
 server and private cookie/proxy. It retains X11's broader protocol attack surface;
 prefer `wayland` for new applications. Neither path exposes the host X cookie.
 
+## Standard XDG FileChooser
+
+Apps with `file-open` can call `org.freedesktop.portal.FileChooser.OpenFile` at
+`/org/freedesktop/portal/desktop` on their FBA session bus. For GTK apps that
+use a native file chooser, set `GTK_USE_PORTAL=1` in the app's launcher when
+it should use this interface. Direct GIO and portal clients can subscribe to
+the standard `Request.Response` signal and cancel with `Request.Close`.
+
+The desktop user chooses which local files to share. The app receives URIs
+inside `/.fba-session/documents`, backed by copies of the approved regular
+files. Edits to a copy stay in the app. Each launch can import up to 16 files
+and 64 MiB total, and the session copies are removed with the app's session.
+The interface supports ordinary single and multiple selections and file
+filters. Directory requests are refused.
+
+FBA uses a separate session bus for each app with `file-open`. When the
+same app has notification or accessibility permission, FBA relays only the
+corresponding filtered calls and signals. The standard read-only Settings
+interface exposes the host toolkit's color-scheme and reduced-motion preferences.
+Existing applications can use the FBA file-descriptor protocol below.
+
+### Standard SaveFile and writable documents
+
+![Standard XDG SaveFile chooser demonstrated on FreeBSD](screenshots/xdg-save-file.png)
+
+Standard SaveFile on FreeBSD with administrator-enabled document access.
+
+
+On FreeBSD hosts that opt in, apps with `file-save` can call the standard
+`FileChooser.SaveFile` method. A user can approve a new filename or confirm
+replacement of an existing file. Apps with both `file-open` and `file-save`
+can also request a writable single-file grant through `OpenFile` with the
+`writable` option. The chooser labels the request as an edit. The returned
+`file://` URI points to `/.fba-documents` inside the jail. Programs can store
+the URI and reopen it on later launches of the same installation.
+
+The host broker grants one regular file at a time in a user-owned directory
+with ordinary permissions. Its FUSE view exposes that file and private
+temporary files needed for atomic replacement. Host siblings and directories
+remain outside the grant. Files created or written through the view are
+limited to 64 MiB. Up to 128 grants can be stored for an installation. An
+interrupted process can leave a hidden `.fba-write-*` temporary file next
+to an approved destination. The host user can remove it after the app stops.
+
+Turn off **File Save** in About to hide the writable view on the next
+launch. Re-enabling the permission restores that installation's approved
+files. A fresh installation gets a new grant identity, even if it uses the same
+app ID. Existing app data and approved host files are retained across uninstall.
+
+The administrator must load `fusefs`, provision ordinary-user FUSE mounts,
+and create `/usr/local/etc/fba/writable-documents` as a root-owned regular file
+with mode `0644`. FreeBSD's `vfs.usermount=1` option enables eligible
+ordinary-user mounts systemwide. Use it only where the administrator approves
+that policy. FBA launch does not adjust it. With the writable document profile
+disabled, applications can use the separate FBA Save As protocol below.
+
 ## Read-only file consent
 
 With `file-open`, the app receives `FBA_PORTAL_SOCKET=/.fba-session/portal`.

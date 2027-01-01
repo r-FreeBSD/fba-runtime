@@ -168,14 +168,14 @@ sync_sessions(void)
 }
 
 static bool
-record_session(const char *jailname, const char *id, int lease, enum NetworkPhase phase)
+record_session(const char *jailname, const char *id, int lease, enum NetworkPhase phase, bool limited)
 {
 	char path[PATH_MAX], temp[PATH_MAX], data[256];
 	if (!ensure_directory(FBA_SESSIONS, 0700) ||
 	    snprintf(path, sizeof(path), FBA_SESSIONS "/%s", jailname) >= (int)sizeof(path) ||
 	    snprintf(temp, sizeof(temp), FBA_SESSIONS "/.new-XXXXXX") >= (int)sizeof(temp))
 		return false;
-	int length = snprintf(data, sizeof(data), "fba-session-2 %s %d %d\n", id, lease, phase);
+	int length = snprintf(data, sizeof(data), "fba-session-3 %s %d %d %d\n", id, lease, phase, limited);
 	if (length < 0 || length >= (int)sizeof(data))
 		return false;
 	int fd = mkstemp(temp);
@@ -203,21 +203,27 @@ typedef struct {
 	char id[128];
 	int lease;
 	enum NetworkPhase phase;
+	bool limited;
 } SessionRecord;
 
 static bool
 parse_session(const char *text, const char *jailname, SessionRecord *record)
 {
 	char expected[128], extra;
-	int phase;
-	if (sscanf(text, "fba-session-2 %127s %d %d %c", record->id,
-	    &record->lease, &phase, &extra) != 3 ||
+	int phase, limited = 0;
+	bool valid = sscanf(text, "fba-session-3 %127s %d %d %d %c", record->id,
+	    &record->lease, &phase, &limited, &extra) == 4;
+	if (!valid)
+		valid = sscanf(text, "fba-session-2 %127s %d %d %c", record->id,
+		    &record->lease, &phase, &extra) == 3;
+	if (!valid || (limited != 0 && limited != 1) ||
 	    !app_jail_name(expected, sizeof(expected), record->id) ||
 	    strcmp(expected, jailname) != 0 || record->lease < USER_NETWORK_LEASE || record->lease >= FBA_LEASES ||
 	    phase < NETWORK_RESERVED || phase > NETWORK_TAGGED ||
 	    (record->lease == -1 && phase != NETWORK_RESERVED))
 		return false;
 	record->phase = (enum NetworkPhase)phase;
+	record->limited = limited == 1;
 	return true;
 }
 
@@ -367,6 +373,30 @@ recover_network(const char *jailname, int lease)
 	return ok;
 }
 
+static bool
+release_documents(const char *root, const char *jail)
+{
+	char source[PATH_MAX], target[PATH_MAX];
+	struct statfs *mounts;
+	if (snprintf(source, sizeof(source), FBA_DOCUMENTS "/%s", jail) >= (int)sizeof(source) ||
+	    snprintf(target, sizeof(target), "%s/.fba-documents", root) >= (int)sizeof(target))
+		return false;
+	int count = getmntinfo(&mounts, MNT_NOWAIT);
+	if (count <= 0)
+		return false;
+	for (int i = 0; i < count; i++)
+		if (!strcmp(mounts[i].f_mntonname, target) &&
+		    (strcmp(mounts[i].f_fstypename, "nullfs") ||
+		    strcmp(mounts[i].f_mntfromname, source) || unmount(target, 0) == -1))
+			return false;
+	for (int i = 0; i < count; i++)
+		if (!strcmp(mounts[i].f_mntonname, source) &&
+		    (strcmp(mounts[i].f_fstypename, "fusefs") ||
+		    strcmp(mounts[i].f_mntfromname, "fba-documents") || unmount(source, 0) == -1))
+			return false;
+	return rmdir(source) == 0 || errno == ENOENT;
+}
+
 /* Unmount only the device and state mounts that a launch places in its session. */
 static bool
 recover_mounts(const char *appdir, const char *id, const AppBackend *backend)
@@ -392,7 +422,7 @@ recover_mounts(const char *appdir, const char *id, const AppBackend *backend)
 			if (strcmp(type, "devfs") != 0 || unmount(on, 0) == -1)
 				return false;
 		} else if (!strcmp(on, state)) {
-			if (strcmp(type, "nullfs") != 0 || strncmp(from, "/var/db/fba/data/", 17) != 0 ||
+			if (strcmp(type, "nullfs") != 0 || strncmp(from, FBA_DATA "/", sizeof(FBA_DATA)) != 0 ||
 			    length <= tail || strcmp(from + length - tail, suffix) != 0 ||
 			    unmount(on, 0) == -1)
 				return false;
@@ -427,6 +457,8 @@ recover_session(const char *appdir, const char *id, const char *jailname)
 		return false;
 	strlcpy(backend.name, jailname, sizeof(backend.name));
 	if (!backend_stop(&backend) ||
+	    (record.limited && !apply_jail_limits(jailname, true)) ||
+	    !release_documents(backend.root, jailname) ||
 	    (record.phase == NETWORK_TAGGED && !recover_network(jailname, record.lease)) ||
 	    !recover_mounts(appdir, id, &backend) ||
 	    !backend_release(&backend) || !forget_session(jailname)) {

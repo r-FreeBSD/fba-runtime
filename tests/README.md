@@ -51,6 +51,31 @@ The opt-in SDK integration case compiles a C source file as `nobody` through
 compile preserves the previous artifact. The Rust UI has a persistence unit
 test (`cargo test --locked` in `examples/hello-ui`) and separate native GUI checks.
 
+## Resource limits
+
+On a disposable FreeBSD VM, enable the [resource limits profile](../docs/BACKEND.md#resource-limits)
+and provide active swap. Run the pressure probe and the installed Save As helper
+test with:
+
+```sh
+FBA_TEST_PRIVILEGED=1 FBA_TEST_RESOURCE_LIMITS=1 FBA_TEST_AUTH_HELPER=1 \
+  FBA_TEST_BROKER_PRESSURE=1 python3 tests/test_runtime.py \
+  RuntimeTests.test_app_resource_pressure_leaves_sibling_and_host_responsive \
+  RuntimeTests.test_save_portal_jail_permission_update_and_rollback
+```
+
+The jail probe checks process and virtual-memory denial, swap reservation,
+resident-memory enforcement, CPU throttling and storage quotas. It runs a timed
+host write and sibling FBA launch during each pressure phase. The Save As test
+uses the native protocol and ordinary-user broker with a synthetic chooser. It
+checks oversized and stalled uploads, a full 64 MiB stream, broker memory growth
+and recovery on the next save. The shorter upload timeout is confined to the
+test broker.
+
+The explicit internet tests below can also run with the resource limits profile
+enabled. This exercises concurrent online apps, interrupted-launch recovery and
+administrator PF verdicts while jail limits are active.
+
 ## Internet and device checks
 
 On a stock disposable FreeBSD VM with IPv4 Internet access and the runtime
@@ -63,7 +88,8 @@ FBA_TEST_PRIVILEGED=1 FBA_TEST_NETWORK_STOCK=1 python3 tests/test_runtime.py \
 
 The check uses the native helper behind the About switch and verifies DNS and
 TCP access, followed by offline and online launches. It checks that FBA leaves
-PF unloaded and preserves the forwarding setting and interface list.
+PF unloaded and preserves the forwarding setting and interface list. It also stops the broker during a live session and checks
+that the launcher reports the failure and removes the jail.
 
 On a disposable VM only, after separately provisioning PF with the hooks in
 `docs/NETWORK.md`, a persistent table named `fba_test_canary`, an existing host
@@ -221,6 +247,33 @@ workstation: it installs compiler packages and creates a dedicated build account
 
 The example workflow `.github/workflows/package-fba.yml` uses the repository-root
 Action to package the Go sample and upload an unsigned artifact. Native helper checks do not establish hosted wrapper success.
+
+## Standard XDG FileChooser
+
+`make test` runs `test_xdg_portal.py` with an isolated D-Bus daemon and
+synthetic chooser decisions. It checks the standard request handle and
+response, URI exports, cancellation, sender isolation, file size limits,
+rejection of unsupported writable operations, read-only appearance settings,
+and the existing notification and accessibility boundaries.
+
+On a disposable FreeBSD VM with the runtime package, GTK 3, pkgconf, Xvfb and
+xdotool installed, run `FBA_TEST_XDG_VM=1 sh tests/xdg-desktop.sh` as root.
+It builds a small GTK application as an ordinary user, opens the standard
+chooser through the installed FBA launcher, approves a synthetic document,
+and verifies that the app reads the returned session URI. It compares the
+firewall policy before and after the test.
+
+For SaveFile and persistent writable documents, provision the writable profile
+from the [desktop guide](../docs/DESKTOP.md#standard-savefile-and-writable-documents)
+inside the disposable guest, then run:
+
+```sh
+FBA_TEST_XDG_VM=1 FBA_TEST_XDG_WRITABLE=1 sh tests/xdg-desktop.sh
+```
+
+The GTK fixture writes the approved host file, reopens and updates it on
+relaunch, edits a separately approved existing file, checks a sibling file
+and file mode, and verifies denial after a permission change and reinstall.
 
 ## Save As portal
 

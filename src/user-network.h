@@ -40,8 +40,10 @@ host_has_other_firewall(void)
 	    lstat("/dev/ipf", &st) == 0 || errno != ENOENT;
 }
 
+enum { NETWORK_TAP, NETWORK_ROUTE, NETWORK_FIXED_FDS };
+
 typedef struct {
-	struct pollfd fds[USER_NETWORK_FDS + 1];
+	struct pollfd fds[USER_NETWORK_FDS + NETWORK_FIXED_FDS];
 	nfds_t count;
 } NetworkPoll;
 
@@ -49,7 +51,7 @@ static slirp_ssize_t
 network_send(const void *frame, size_t size, void *opaque)
 {
 	NetworkPoll *polling = opaque;
-	ssize_t written = write(polling->fds[0].fd, frame, size);
+	ssize_t written = write(polling->fds[NETWORK_TAP].fd, frame, size);
 	return written == -1 && (errno == EAGAIN || errno == ENOBUFS) ? (ssize_t)size : written;
 }
 
@@ -103,7 +105,7 @@ static int
 network_poll_events(int index, void *opaque)
 {
 	NetworkPoll *polling = opaque;
-	if (index < 1 || (nfds_t)index >= polling->count)
+	if (index < NETWORK_FIXED_FDS || (nfds_t)index >= polling->count)
 		return SLIRP_POLL_ERR;
 	short flags = polling->fds[index].revents;
 	int events = 0;
@@ -126,21 +128,33 @@ public_ipv4(uint32_t ip)
 }
 
 static bool
-remote_ipv4(struct in_addr ip)
+remote_ipv4(struct in_addr ip, const struct ifaddrs *interfaces)
 {
-	struct ifaddrs *interfaces;
-	if (getifaddrs(&interfaces) == -1)
-		return false;
-	bool remote = true;
-	for (struct ifaddrs *iface = interfaces; remote && iface; iface = iface->ifa_next)
-		if (iface->ifa_addr && iface->ifa_addr->sa_family == AF_INET)
-			remote = ((const struct sockaddr_in *)iface->ifa_addr)->sin_addr.s_addr != ip.s_addr;
-	freeifaddrs(interfaces);
-	return remote;
+	for (const struct ifaddrs *iface = interfaces; iface; iface = iface->ifa_next)
+		if (iface->ifa_addr && iface->ifa_addr->sa_family == AF_INET &&
+		    ((const struct sockaddr_in *)iface->ifa_addr)->sin_addr.s_addr == ip.s_addr)
+			return false;
+	return true;
+}
+
+/* A route message invalidates the host-address snapshot. Bound the drain under churn. */
+static bool
+drain_routes(int route)
+{
+	char message[256];
+	for (unsigned i = 0; i < 32; i++) {
+		ssize_t amount = recv(route, message, sizeof(message), 0);
+		if (amount == -1 && (errno == EAGAIN || errno == EWOULDBLOCK))
+			return true;
+		if (amount <= 0 && !(amount == -1 && errno == EINTR))
+			return false;
+	}
+	return true;
 }
 
 static bool
-network_frame_allowed(const unsigned char *frame, size_t size, const SlirpConfig *config, struct in_addr dns)
+network_frame_allowed(const unsigned char *frame, size_t size, const SlirpConfig *config,
+    struct in_addr dns, const struct ifaddrs *interfaces)
 {
 	/* Untagged Ethernet, ARP or IPv4 with no options or fragments. */
 	if (size < 14 || frame[12] != 8)
@@ -154,6 +168,12 @@ network_frame_allowed(const unsigned char *frame, size_t size, const SlirpConfig
 	if (length > size - 14 || (protocol == IPPROTO_TCP ? length < 40 :
 	    (protocol != IPPROTO_UDP || length < 28)))
 		return false;
+	/* Check the transport's declared length before passing the frame to libslirp. */
+	unsigned transport = protocol == IPPROTO_TCP ? (unsigned)(frame[46] >> 4) * 4U :
+	    (unsigned)frame[38] * 256U + frame[39];
+	if (protocol == IPPROTO_TCP ? transport < 20 || transport > length - 20 :
+	    transport != length - 20)
+		return false;
 	struct in_addr source, destination;
 	memcpy(&source, frame + 26, sizeof(source));
 	memcpy(&destination, frame + 30, sizeof(destination));
@@ -161,7 +181,7 @@ network_frame_allowed(const unsigned char *frame, size_t size, const SlirpConfig
 		return false;
 	bool resolver = destination.s_addr == dns.s_addr && frame[36] == 0 && frame[37] == 53;
 	/* Allow only the configured resolver on port 53, and no local host services. */
-	return resolver || (public_ipv4(ntohl(destination.s_addr)) && remote_ipv4(destination));
+	return resolver || (public_ipv4(ntohl(destination.s_addr)) && remote_ipv4(destination, interfaces));
 }
 
 static _Noreturn void
@@ -193,7 +213,15 @@ run_user_network(int tap, int ready, const AppNetwork *net, const struct passwd 
 	config.vnetmask.s_addr = htonl(0xfffffffcU);
 	config.vnetwork.s_addr = config.vhost.s_addr & config.vnetmask.s_addr;
 	config.vnameserver = config.vhost;
-	NetworkPoll polling = { .fds = { { .fd = STDIN_FILENO, .events = POLLIN } } };
+	int route = socket(PF_ROUTE, SOCK_RAW | SOCK_NONBLOCK, AF_UNSPEC);
+	struct ifaddrs *interfaces;
+	if (route == -1 || shutdown(route, SHUT_WR) == -1 || getifaddrs(&interfaces) == -1)
+		_exit(EX_OSERR);
+	int64_t refreshed = network_clock(NULL);
+	NetworkPoll polling = { .fds = {
+	    [NETWORK_TAP] = { .fd = STDIN_FILENO, .events = POLLIN },
+	    [NETWORK_ROUTE] = { .fd = route, .events = POLLIN },
+	} };
 	const SlirpCb callbacks = {
 		.send_packet = network_send, .clock_get_ns = network_clock,
 		.register_poll_socket = network_poll_registration, .unregister_poll_socket = network_poll_registration,
@@ -206,25 +234,40 @@ run_user_network(int tap, int ready, const AppNetwork *net, const struct passwd 
 
 	for (;;) {
 		uint32_t timeout = 1000;
-		polling.count = 1;
+		polling.count = NETWORK_FIXED_FDS;
 		slirp_pollfds_fill_socket(slirp, &timeout, network_add_poll, &polling);
 		int n = poll(polling.fds, polling.count, (int)timeout);
 		if (n < 0 && errno != EINTR)
 			break;
+		short route_events = n > 0 ? polling.fds[NETWORK_ROUTE].revents : 0;
+		if (route_events & (POLLERR | POLLHUP | POLLNVAL))
+			break;
+		int64_t now = network_clock(NULL);
+		/* Periodic refresh also covers notifications dropped by the kernel. */
+		if ((route_events & POLLIN) || now - refreshed >= 1000000000) {
+			struct ifaddrs *current;
+			if (!drain_routes(route) || getifaddrs(&current) == -1)
+				break;
+			freeifaddrs(interfaces);
+			interfaces = current;
+			refreshed = now;
+		}
 		slirp_pollfds_poll(slirp, n < 0, network_poll_events, &polling);
 		if (n <= 0)
 			continue;
-		if (polling.fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))
+		if (polling.fds[NETWORK_TAP].revents & (POLLERR | POLLHUP | POLLNVAL))
 			break;
-		if (polling.fds[0].revents & POLLIN) {
+		if (polling.fds[NETWORK_TAP].revents & POLLIN) {
 			unsigned char frame[2048];
 			ssize_t size = read(STDIN_FILENO, frame, sizeof(frame));
 			if (size == 0 || (size < 0 && errno != EINTR && errno != EAGAIN))
 				break;
-			if (size > 0 && network_frame_allowed(frame, (size_t)size, &config, dns))
+			if (size > 0 && network_frame_allowed(frame, (size_t)size, &config, dns, interfaces))
 				slirp_input(slirp, frame, (int)size);
 		}
 	}
+	freeifaddrs(interfaces);
+	close(route);
 	slirp_cleanup(slirp);
 	_exit(EX_OSERR);
 }
