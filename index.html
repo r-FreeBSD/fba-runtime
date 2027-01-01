@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <header class="shell">
   <a class="brand" href="./" aria-label="FBA Runtime home"><span>F</span> FBA Runtime</a>
-  <nav aria-label="Primary"><a href="#workflow">Workflow</a><a href="#existing-apps">Existing apps</a><a href="#app-settings">App settings</a><a href="#documents">Documents</a><a href="https://github.com/r-FreeBSD/fba-runtime">GitHub ↗</a></nav>
+  <nav aria-label="Primary"><a href="#download">Download</a><a href="#workflow">Workflow</a><a href="#existing-apps">Existing apps</a><a href="#app-settings">App settings</a><a href="#documents">Documents</a><a href="https://github.com/r-FreeBSD/fba-runtime">GitHub ↗</a></nav>
 </header>
 <main class="shell">
   <section class="hero">
@@ -15,7 +15,7 @@
       <p class="eyebrow">FreeBSD application runtime</p>
       <h1>Build and run<br>FreeBSD apps<br><em>as FBA bundles.</em></h1>
       <p class="lead">Bundle a native app from source or an installed FreeBSD package. Install it with explicit permissions and launch it as an ordinary user in an AppJail-managed jail.</p>
-      <div class="actions"><a class="primary" href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/GETTING-STARTED.md">Get started <span aria-hidden="true">→</span></a><a href="#workflow">See the workflow</a></div>
+      <div class="actions"><a class="primary" href="#download">Download v0.5.0 <span aria-hidden="true">↓</span></a><a href="https://github.com/r-FreeBSD/fba-runtime/blob/v0.5.0/docs/GETTING-STARTED.md">Get started</a></div>
       <p class="status">Experimental · FreeBSD amd64</p>
     </div>
     <figure class="flow" aria-labelledby="flow-caption">
@@ -26,6 +26,22 @@
         <li><span class="symbol" aria-hidden="true">▣</span><div><strong>Isolated launch</strong><small>AppJail and private per-user data</small></div></li>
       </ol>
     </figure>
+  </section>
+  <section class="section" id="download" aria-labelledby="download-title">
+    <div>
+      <h2 id="download-title">Download FBA Runtime v0.5.0</h2>
+      <p>The native package was built and tested on FreeBSD 15.1 amd64. It installs the FBA runtime, desktop tools, and example recipes.</p>
+      <div class="actions">
+        <a class="primary" href="https://github.com/r-FreeBSD/fba-runtime/releases/download/v0.5.0/fba-runtime-0.5.0-freebsd15.1-amd64.pkg">Download FreeBSD package</a>
+        <a href="https://github.com/r-FreeBSD/fba-runtime/releases/download/v0.5.0/SHA256SUMS">SHA-256 checksum</a>
+      </div>
+    </div>
+    <div>
+      <h3>Release notes and setup</h3>
+      <p>See what's included, install the host dependencies, and build your first FBA.</p>
+      <p><a href="https://github.com/r-FreeBSD/fba-runtime/releases/tag/v0.5.0">Release notes and source downloads →</a></p>
+      <a href="https://github.com/r-FreeBSD/fba-runtime/blob/v0.5.0/packaging/freebsd/README.md">FreeBSD installation guide →</a>
+    </div>
   </section>
   <section class="section" id="workflow">
     <div><p class="eyebrow">Developer workflow</p><h2>Start with Hello World</h2><p>Build the Rust desktop example, inspect its permissions, then follow the guide to install and launch it. Console recipes are also available for Zig, Go, Java and Objective-C.</p><a href="https://github.com/r-FreeBSD/fba-runtime/tree/main/examples/hello-ui">Open the Hello World guide →</a></div>
