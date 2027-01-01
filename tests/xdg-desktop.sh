@@ -16,7 +16,7 @@ cleanup() {
     result=$?
     trap - EXIT
     if [ "$result" -ne 0 ]; then
-        cat "$work/launcher.log" "$work/xvfb.log" 2>/dev/null || true
+        cat "$work/launcher.log" "$work/service.log" "$work/xvfb.log" 2>/dev/null || true
     fi
     if [ -n "${launcher:-}" ]; then kill "$launcher" 2>/dev/null || true; fi
     if [ -n "${display_pid:-}" ]; then kill "$display_pid" 2>/dev/null || true; fi
@@ -125,13 +125,23 @@ grep -Fx 'gtk-standard-file-chooser=ok' "$work/launcher.log"
 if [ "${FBA_TEST_XDG_WRITABLE:-0}" = 1 ]; then
     grep -Fx 'gtk-standard-save-file=ok' "$work/launcher.log"
     grep -Fx 'first GTK save' "$work/exports/approved-save.txt"
+    state="/var/db/fba/data/$(id -u "$account")/$app"
+    touch "$state/expect-read-only"
+    chmod 0440 "$work/exports/approved-save.txt"
+    su -m "$account" -c "fba run '$app'" >> "$work/launcher.log" 2>&1
+    grep -Fx 'gtk-read-only-replacement=denied' "$work/launcher.log"
+    grep -Fx 'first GTK save' "$work/exports/approved-save.txt"
+    rm "$state/expect-read-only"
+    editors="$account-editors"
+    pw groupadd "$editors" -M "$account"
+    chgrp "$editors" "$work/exports/approved-save.txt"
     chmod 0640 "$work/exports/approved-save.txt"
     su -m "$account" -c "fba run '$app'" >> "$work/launcher.log" 2>&1
     grep -Fx 'gtk-persistent-writable-document=ok' "$work/launcher.log"
     grep -Fx 'updated from second GTK launch' "$work/exports/approved-save.txt"
     grep -Fx 'unrelated file' "$work/exports/untouched.txt"
     test "$(stat -f %Lp "$work/exports/approved-save.txt")" = 640
-    state="/var/db/fba/data/$(id -u "$account")/$app"
+    test "$(stat -f %Sg "$work/exports/approved-save.txt")" = "$editors"
     printf 'existing document\n' > "$work/exports/edit-existing.txt"
     chown "$account:$account" "$work/exports/edit-existing.txt"
     touch "$state/choose-edit"
@@ -151,6 +161,24 @@ if [ "${FBA_TEST_XDG_WRITABLE:-0}" = 1 ]; then
     fba install --allow-unsigned "$work/project/dist/$app.fba"
     su -m "$account" -c "fba run '$app'" > "$work/reinstalled.log" 2>&1
     grep -Fx 'gtk-previous-grant=denied' "$work/reinstalled.log"
+    DOAS_USER="$account" /usr/local/libexec/fba-permissions-helper "$app" file-save on
+    touch "$state/expect-service-stop"
+    su -m "$account" -c "fba run '$app'" > "$work/service.log" 2>&1 &
+    launcher=$!
+    for attempt in $(seq 1 100); do
+        if [ -f "$state/service-test-ready" ]; then break; fi
+        kill -0 "$launcher"
+        sleep 0.2
+    done
+    test -f "$state/service-test-ready"
+    kill -KILL "$(pgrep -U "$account" -x fba-xdg-documents)"
+    if wait "$launcher"; then
+        echo "Launcher succeeded after writable document service stopped" >&2
+        exit 1
+    fi
+    launcher=
+    grep -F 'The private writable document filesystem closed unexpectedly' "$work/service.log"
+
 fi
 fba uninstall "$app"
 firewall > "$work/firewall-after"

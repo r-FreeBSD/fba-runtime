@@ -1,5 +1,7 @@
 /* Exercise the standard GTK file chooser from inside a disposable FBA. */
 #include <gtk/gtk.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -26,6 +28,33 @@ replace_document(const char *uri, const char *text)
 		fprintf(stderr, "Could not write the approved document: %s\n", error->message);
 	g_clear_error(&error);
 	g_object_unref(file);
+	return ok;
+}
+
+static gboolean
+resize_document(GFile *file)
+{
+	char *path = g_file_get_path(file);
+	int fd = path ? open(path, O_WRONLY) : -1;
+	gboolean ok = fd != -1 && ftruncate(fd, 64 * 1024 * 1024 + 1) == -1 && errno == EFBIG;
+	if (!ok)
+		g_printerr("Opening the document or checking the truncate limit failed\n");
+	if (ok && ftruncate(fd, 5) == -1) {
+		perror("ftruncate granted file descriptor");
+		ok = FALSE;
+	}
+	if (fd != -1)
+		close(fd);
+	char *contents = NULL;
+	gsize size = 0;
+	if (ok && truncate(path, 7) == -1) {
+		perror("truncate granted pathname");
+		ok = FALSE;
+	}
+	ok = ok && g_file_load_contents(file, NULL, &contents, &size, NULL, NULL) &&
+	    size == 7 && memcmp(contents, "first\0\0", 7) == 0;
+	g_free(contents);
+	g_free(path);
 	return ok;
 }
 
@@ -132,6 +161,12 @@ main(int argc, char **argv)
 	g_setenv("XDG_DATA_DIRS", "/usr/local/share:/usr/share", TRUE);
 	g_setenv("GSETTINGS_BACKEND", "memory", TRUE);
 	gtk_init(&argc, &argv);
+	if (access("expect-service-stop", F_OK) == 0) {
+		if (!g_file_set_contents("service-test-ready", "", 0, NULL))
+			return 1;
+		for (;;)
+			pause();
+	}
 	if (access("choose-edit", F_OK) == 0)
 		return request_edit();
 	char *uri = NULL;
@@ -142,16 +177,19 @@ main(int argc, char **argv)
 		char *contents = NULL;
 		gboolean visible = g_file_load_contents(file, NULL, &contents, NULL, NULL, NULL);
 		gboolean revoked = access("expect-no-grant", F_OK) == 0;
+		gboolean read_only = access("expect-read-only", F_OK) == 0;
 		gboolean ok = revoked ? !visible : visible &&
 		    !g_file_query_exists(unrelated, NULL) && strcmp(contents, "first GTK save\n") == 0 &&
-		    replace_document(uri, "updated from second GTK launch\n");
+		    (read_only ? !replace_document(uri, "unexpected replacement\n") :
+		    resize_document(file) && replace_document(uri, "updated from second GTK launch\n"));
 		g_free(contents);
 		g_object_unref(unrelated);
 		g_object_unref(parent);
 		g_object_unref(file);
 		g_free(uri);
 		if (ok)
-			puts(revoked ? "gtk-previous-grant=denied" : "gtk-persistent-writable-document=ok");
+			puts(revoked ? "gtk-previous-grant=denied" :
+			    read_only ? "gtk-read-only-replacement=denied" : "gtk-persistent-writable-document=ok");
 		return ok ? 0 : 1;
 	}
 	GtkFileChooserNative *dialog = gtk_file_chooser_native_new(

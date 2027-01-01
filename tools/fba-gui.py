@@ -183,7 +183,27 @@ def start_xdg_portal(session, app_id, policy, processes):
     portal = desktop_process(args, env=dict(os.environ, GTK_USE_PORTAL="0"))
     processes.append(portal)
     ready(portal, (session / "xdg-ready").is_file, "The app's XDG FileChooser could not start")
-    return document_process
+    return document_process, portal
+
+
+def wait_for_app(helper, processes, document_process, xdg_portal):
+    with selectors.DefaultSelector() as selector:
+        selector.register(helper.stdout, selectors.EVENT_READ)
+        while helper.poll() is None:
+            # The helper closes this pipe before unmounting documents during teardown.
+            if selector.select(timeout=0.1):
+                return helper.wait(timeout=STOP_SECONDS)
+            if document_process is not None and document_process.poll() is not None:
+                if selector.select(timeout=0):
+                    return helper.wait(timeout=STOP_SECONDS)
+                stop(xdg_portal)
+                processes.remove(xdg_portal)
+                raise RuntimeError("The private writable document filesystem closed unexpectedly")
+            if any(process.poll() is not None for process in processes if process is not document_process):
+                if selector.select(timeout=0):
+                    return helper.wait(timeout=STOP_SECONDS)
+                raise RuntimeError("A private desktop service closed unexpectedly")
+        return helper.returncode
 
 
 def has_render_node(dev=Path("/dev")):
@@ -292,18 +312,14 @@ def launch(app_id, desktop=False):
                                           env=dict(os.environ, GTK_USE_PORTAL="0"))
                 processes.append(portal)
                 ready(portal, lambda: (session / endpoint).exists(), "The file consent broker could not start")
-        document_process = None
+        document_process = xdg_portal = None
         if policy["file_open"] or policy.get("document_mount"):
-            document_process = start_xdg_portal(session, app_id, policy, processes)
+            document_process, xdg_portal = start_xdg_portal(session, app_id, policy, processes)
         if any(process.poll() is not None for process in processes):
             raise RuntimeError("A private desktop service stopped during setup")
         (session / "ready").touch(mode=0o600, exist_ok=False)
         print(f"FBA UI: {app_id} / UID {os.getuid()} / {'isolated Wayland' if policy['wayland'] else 'legacy nested X11'}", flush=True)
-        while helper.poll() is None:
-            if any(process.poll() is not None for process in processes if process is not document_process):
-                raise RuntimeError("A private desktop service closed unexpectedly")
-            time.sleep(0.1)
-        return helper.returncode
+        return wait_for_app(helper, processes, document_process, xdg_portal)
     finally:
         if helper is not None and helper.stdout is not None:
             helper.stdout.close()

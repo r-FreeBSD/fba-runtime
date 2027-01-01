@@ -1797,9 +1797,18 @@ static bool
 mount_documents(char *source, const char *root)
 {
 	char target[PATH_MAX];
-	if (snprintf(target, sizeof(target), "%s/.fba-documents", root) >= (int)sizeof(target) ||
-	    !ensure_directory(target, 0755))
+	if (snprintf(target, sizeof(target), "%s/.fba-documents", root) >= (int)sizeof(target))
 		return false;
+	int directory = open_owned_directory(AT_FDCWD, root);
+	if (directory == -1)
+		return false;
+	int mountpoint = -1;
+	if (mkdirat(directory, ".fba-documents", 0755) == 0 || errno == EEXIST)
+		mountpoint = open_owned_directory(directory, ".fba-documents");
+	close(directory);
+	if (mountpoint == -1)
+		return false;
+	close(mountpoint);
 	struct statfs *mounts;
 	int count = getmntinfo(&mounts, MNT_NOWAIT);
 	for (int i = 0; i < count; i++) {

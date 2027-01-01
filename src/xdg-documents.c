@@ -42,6 +42,30 @@ valid_id(const char *id)
 	return strlen(id) == ID_LENGTH && strspn(id, "0123456789abcdef") == ID_LENGTH;
 }
 
+/* Walk the recorded canonical parent without following any path component. */
+static int
+open_parent(char *path)
+{
+	int directory = open("/", DIRECTORY);
+	char *rest = path + 1;
+	while (directory != -1 && *rest) {
+		char *part = strsep(&rest, "/");
+		if (!part[0] || !strcmp(part, ".") || !strcmp(part, "..") || strlen(part) > NAME_MAX) {
+			close(directory);
+			errno = EINVAL;
+			return -1;
+		}
+		int next = openat(directory, part, DIRECTORY);
+		int error = errno;
+		close(directory);
+		directory = next;
+		errno = error;
+		if (rest == NULL)
+			break;
+	}
+	return directory;
+}
+
 static int
 resolve(const char *path, File *file)
 {
@@ -79,9 +103,11 @@ resolve(const char *path, File *file)
 	    strlcpy(file->approved, basename + 1, sizeof(file->approved)) >= sizeof(file->approved))
 		return -ENOENT;
 	*basename = '\0';
-	file->parent = open(*parent ? parent : "/", DIRECTORY);
-	if (file->parent == -1)
-		return -errno;
+	file->parent = *parent ? open_parent(parent) : open("/", DIRECTORY);
+	if (file->parent == -1) {
+		int error = errno;
+		return error ? -error : -EIO;
+	}
 	if (fstat(file->parent, &st) == 0 && st.st_dev == device && st.st_ino == inode &&
 	    st.st_uid == getuid() && (st.st_mode & 022) == 0)
 		return 0;
@@ -266,6 +292,52 @@ static int write_file(const char *path, const char *buf, size_t size, off_t off,
 	ssize_t result = pwrite((int)info->fh, buf, size, off);
 	return result < 0 ? -errno : (int)result;
 }
+static int
+attribute_fd(const char *path, struct fuse_file_info *info)
+{
+	if (info == NULL) {
+		struct fuse_file_info writable = { .flags = O_WRONLY };
+		int result = open_document(path, &writable, false);
+		return result ? result : (int)writable.fh;
+	}
+	int fd = (int)info->fh;
+	struct stat st;
+	int flags = fcntl(fd, F_GETFL);
+	if (flags == -1 || (flags & O_ACCMODE) == O_RDONLY ||
+	    fstat(fd, &st) == -1 || !safe_file(&st) || !(st.st_mode & S_IWUSR) || !mode_only(fd))
+		return -EACCES;
+	return fd;
+}
+
+static int
+truncate_file(const char *path, off_t size, struct fuse_file_info *info)
+{
+	if (size < 0)
+		return -EINVAL;
+	if (size > DOCUMENT_LIMIT)
+		return -EFBIG;
+	int fd = attribute_fd(path, info);
+	if (fd < 0)
+		return fd;
+	int result = ftruncate(fd, size) == 0 ? 0 : -errno;
+	if (info == NULL)
+		close(fd);
+	return result;
+}
+
+/* FreeBSD FUSE can send cached timestamps along with a size change. */
+static int
+set_file_times(const char *path, const struct timespec times[2], struct fuse_file_info *info)
+{
+	int fd = attribute_fd(path, info);
+	if (fd < 0)
+		return fd;
+	int result = futimens(fd, times) == 0 ? 0 : -errno;
+	if (info == NULL)
+		close(fd);
+	return result;
+}
+
 static int release_file(const char *path, struct fuse_file_info *info) {
 	(void)path;
 	return close((int)info->fh) == 0 ? 0 : -errno;
@@ -312,16 +384,24 @@ publish(const char *from, const char *to, unsigned int flags)
 		result = -EPERM;
 	} else if (fstatat(target.parent, target.approved, &st, AT_SYMLINK_NOFOLLOW) == 0) {
 		int original = openat(target.parent, target.approved,
-		    O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+		    O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
 		int replacement = openat(temps[index].directory, temps[index].actual,
 		    O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
-		struct stat current;
+		struct stat current, pending, latest;
 		if (original == -1 || replacement == -1 || fstat(original, &current) == -1 ||
-		    !safe_file(&current) || current.st_ino != st.st_ino || !mode_only(original)) {
+		    !safe_file(&current) || current.st_dev != st.st_dev || current.st_ino != st.st_ino ||
+		    !(current.st_mode & S_IWUSR) || !mode_only(original) ||
+		    fstat(replacement, &pending) == -1 || !safe_file(&pending) || !mode_only(replacement)) {
 			result = -EACCES;
-		} else if (fchmod(replacement, current.st_mode & 0777) == -1 ||
-		    fsync(replacement) == -1 ||
-		    renameat(temps[index].directory, temps[index].actual, target.parent, target.approved) == -1) {
+		} else if ((pending.st_gid != current.st_gid &&
+		    fchown(replacement, current.st_uid, current.st_gid) == -1) ||
+		    fchmod(replacement, current.st_mode & 0777) == -1 || fsync(replacement) == -1) {
+			result = -errno;
+		} else if (fstatat(target.parent, target.approved, &latest, AT_SYMLINK_NOFOLLOW) == -1 ||
+		    !safe_file(&latest) || latest.st_dev != current.st_dev || latest.st_ino != current.st_ino ||
+		    latest.st_gid != current.st_gid || latest.st_mode != current.st_mode || !mode_only(original)) {
+			result = -EACCES;
+		} else if (renameat(temps[index].directory, temps[index].actual, target.parent, target.approved) == -1) {
 			result = -errno;
 		}
 		if (original != -1)
@@ -347,7 +427,7 @@ publish(const char *from, const char *to, unsigned int flags)
 static const struct fuse_operations operations = {
 	.getattr = attributes, .readdir = list, .open = open_file, .create = create_file,
 	.read = read_file, .write = write_file, .release = release_file, .fsync = sync_file,
-	.unlink = remove_temp, .rename = publish,
+	.unlink = remove_temp, .rename = publish, .truncate = truncate_file, .utimens = set_file_times,
 };
 
 int
