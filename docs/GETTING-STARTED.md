@@ -19,7 +19,7 @@ repository's top-level directory.
 Ask an administrator to install the host dependencies:
 
 ```sh
-pkg install appjail libucl pkgconf fusefs-libs3 doas python3 xephyr socat xauth \
+pkg install appjail libucl pkgconf fusefs-libs3 doas polkit python3 xephyr socat xauth \
   sway xdg-dbus-proxy py312-pygobject gtk3
 ```
 
@@ -161,6 +161,27 @@ administrator to review [network requirements](NETWORK.md) if you need internet
 access; keep the sample offline if those requirements conflict with host policy.
 The [language guide](../examples/languages/README.md#demonstrate-an-internet-grant)
 shows how an administrator-approved update grants or revokes internet access.
+
+## Change access and understand limits
+
+Open **About** from the launcher, or use `fba about org.r-freebsd.HelloUI`.
+Close the app first, change the available switches and authenticate when asked.
+The settings apply on the next launch. A switch cannot add a permission the
+bundle did not declare. See [desktop permissions](DESKTOP.md#change-an-installed-apps-permissions)
+for authentication setup and terminal alternatives.
+
+Administrators can opt in to [resource limits](BACKEND.md#resource-limits) on
+hosts with RACCT/RCTL and ZFS. Those limits cover jailed processes and private
+app storage. They are not enabled by default and do not limit exported host
+files or all desktop-service resource use.
+
+Compatible apps can also use [standard XDG saving and writable documents](DESKTOP.md#standard-savefile-and-writable-documents)
+when an administrator enables the FreeBSD document view. You approve each file.
+Apps can reopen approved documents on later launches of the same installation.
+The separate FBA Save As flow above remains available without that profile.
+
+[PR #14: zero-setup networking](https://github.com/r-FreeBSD/fba-runtime/pull/14)
+is under review. Follow the managed PF instructions when using main.
 
 ## Everyday commands
 

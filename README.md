@@ -68,6 +68,36 @@ filename. The app cannot browse that folder or overwrite existing files.
 Read the [Save As walkthrough and app integration guide](docs/SAVE-AS.md).
 Saving works offline and does not change host firewall rules.
 
+## Control an app's access
+
+Open **About** from the launcher, or run `fba about org.r-freebsd.HelloUI`.
+Close the app before changing a switch and authenticate when prompted. Changes
+apply on its next launch and stay within the permissions declared by the bundle.
+See [desktop permissions](docs/DESKTOP.md#change-an-installed-apps-permissions).
+
+## Save and reopen approved documents
+
+Compatible apps can use standard XDG **SaveFile** and writable single-file
+opening when the administrator enables FBA's writable document view. You choose
+the file in a host dialog. The app can reopen that approved document on later
+launches of the same installation. Other files in the folder stay outside the
+grant. Replacement requires your confirmation.
+
+![Standard XDG SaveFile dialog demonstrated on FreeBSD](docs/screenshots/xdg-save-file.png)
+
+Standard SaveFile on FreeBSD with administrator-enabled document access.
+Read the [desktop document guide](docs/DESKTOP.md#standard-savefile-and-writable-documents)
+for permissions, limits and FreeBSD FUSE setup. Turning off **File Save** hides
+the writable view on the next launch. No firewall changes are needed for saving.
+
+## Networking preview under review
+
+[Zero-setup networking — PR #14](https://github.com/r-FreeBSD/fba-runtime/pull/14)
+is under review. It proposes internet access on stock FreeBSD without PF setup
+or forwarding changes. Active PF retains the managed path. A rejected policy
+cannot silently fall back to another path. Follow the
+[managed PF requirements](docs/NETWORK.md) when using main.
+
 ## More language examples
 
 The repository includes complete console samples with source, compiler commands,

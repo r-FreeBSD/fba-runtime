@@ -55,6 +55,7 @@ cat > "$work/plist" <<'PLIST'
 @(root,wheel,0444) share/doc/fba-runtime/HELLO-UI.md
 @(root,wheel,0444) share/doc/fba-runtime/screenshots/hello-world-about.png
 @(root,wheel,0444) share/doc/fba-runtime/screenshots/hello-world-uninstall.png
+@(root,wheel,0444) share/doc/fba-runtime/screenshots/xdg-save-file.png
 @(root,wheel,0444) share/licenses/fba-runtime/LICENSE
 @(root,wheel,0444) share/examples/fba-runtime/doas.conf.sample
 PLIST

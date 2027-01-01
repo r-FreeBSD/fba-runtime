@@ -105,6 +105,11 @@ Existing applications can use the FBA file-descriptor protocol below.
 
 ### Standard SaveFile and writable documents
 
+![Standard XDG SaveFile chooser demonstrated on FreeBSD](screenshots/xdg-save-file.png)
+
+Standard SaveFile on FreeBSD with administrator-enabled document access.
+
+
 On FreeBSD hosts that opt in, apps with `file-save` can call the standard
 `FileChooser.SaveFile` method. A user can approve a new filename or confirm
 replacement of an existing file. Apps with both `file-open` and `file-save`

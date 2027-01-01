@@ -114,8 +114,9 @@ files. A broker SIGKILL or host crash can leave a hidden `.fba-save-*` file in t
 chosen directory; inspect and remove it after ensuring no save is active. A
 directory-flush or acknowledgement failure after publication can leave a
 complete file with an unconfirmed outcome. Overwrites, files larger than 64 MiB,
-folder grants and full XDG desktop portal compatibility remain outside this
-implementation. Storage quotas remain a platform release gate.
+folder grants remain outside this FBA-specific export implementation. The
+standard document flow below has its own permissions and limits. Administrator-enabled [app storage quotas](BACKEND.md#resource-limits) cover
+private app state. Files exported to the host are outside that quota.
 
 ## Native checks
 
@@ -143,3 +144,15 @@ the real FBA jail. It checks save permission, revocation on update, restoration
 on rollback, hidden host folders, output ownership and resource cleanup. Only
 the graphical endpoint is stubbed for this protocol test. No PF fixture or
 forwarding changes are required.
+
+## Standard XDG saving and writable documents
+
+Compatible apps can use standard XDG SaveFile and persistent writable document
+access when an administrator enables the [FreeBSD document view](DESKTOP.md#standard-savefile-and-writable-documents).
+The user approves the file in a host dialog. SaveFile can create a new file or
+replace an existing file after confirmation. Approved document URIs can be
+reopened on later launches of the same installation.
+
+![Standard XDG SaveFile chooser demonstrated on FreeBSD](screenshots/xdg-save-file.png)
+
+Standard SaveFile on FreeBSD with administrator-enabled document access.

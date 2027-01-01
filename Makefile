@@ -61,7 +61,7 @@ install: fba fba-xdg-documents
 	install -d $(DESTDIR)$(PREFIX)/share/examples/fba-runtime
 	install -m 0444 README.md docs/BUNDLES.md docs/NETWORK.md docs/DESKTOP.md docs/SECURITY.md docs/BACKEND.md docs/GETTING-STARTED.md docs/GITHUB-ACTION.md docs/SAVE-AS.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/
 	install -m 0444 examples/hello-ui/README.md $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/HELLO-UI.md
-	install -m 0444 docs/screenshots/hello-world-about.png docs/screenshots/hello-world-uninstall.png $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/screenshots/
+	install -m 0444 docs/screenshots/hello-world-about.png docs/screenshots/hello-world-uninstall.png docs/screenshots/xdg-save-file.png $(DESTDIR)$(PREFIX)/share/doc/fba-runtime/screenshots/
 	install -m 0444 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/fba-runtime/LICENSE
 	install -m 0444 packaging/freebsd/doas.conf.sample $(DESTDIR)$(PREFIX)/share/examples/fba-runtime/
 	find examples -type d \( -name target -o -name dist -o -name build -o -name .zig-cache \) -prune -o -type f -print | \
