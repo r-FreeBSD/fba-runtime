@@ -203,6 +203,21 @@ workstation: it installs compiler packages and creates a dedicated build account
 The example workflow `.github/workflows/package-fba.yml` uses the repository-root
 Action to package the Go sample and upload an unsigned artifact. Native helper checks do not establish hosted wrapper success.
 
+## Standard XDG FileChooser
+
+`make test` runs `test_xdg_portal.py` with an isolated D-Bus daemon and
+synthetic chooser decisions. It checks the standard request handle and
+response, URI exports, cancellation, sender isolation, file size limits,
+rejection of unsupported writable operations, read-only appearance settings,
+and the existing notification and accessibility boundaries.
+
+On a disposable FreeBSD VM with the runtime package, GTK 3, pkgconf, Xvfb and
+xdotool installed, run `FBA_TEST_XDG_VM=1 sh tests/xdg-desktop.sh` as root.
+It builds a small GTK application as an ordinary user, opens the standard
+chooser through the installed FBA launcher, approves a synthetic document,
+and verifies that the app reads the returned session URI. It compares the
+firewall policy before and after the test.
+
 ## Save As portal
 
 `make test` includes `test_save_portal.py`, with ordinary-user socket tests for

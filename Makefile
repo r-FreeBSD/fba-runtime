@@ -17,6 +17,7 @@ test: fba
 	$(PYTHON) tests/test_runtime.py
 	$(PYTHON) tests/test_build.py
 	$(PYTHON) tests/test_portal.py
+	$(PYTHON) tests/test_xdg_portal.py
 	$(PYTHON) tests/test_save_portal.py
 	$(PYTHON) tests/test_languages.py
 	$(PYTHON) tests/test_install.py
@@ -29,7 +30,7 @@ install: fba
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-permissions-helper
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-desktop-helper
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-session-child
-	install -m 0444 tools/fba-build.py tools/fba-gui.py tools/fba-portal.py tools/fba-about.py $(DESTDIR)$(PREFIX)/libexec/
+	install -m 0444 tools/fba-build.py tools/fba-gui.py tools/fba-portal.py tools/fba-xdg-portal.py tools/fba-about.py $(DESTDIR)$(PREFIX)/libexec/
 	install -d $(DESTDIR)$(PREFIX)/share/polkit-1/actions
 	@set -eu; \
 	  target="$(DESTDIR)$(PREFIX)/share/polkit-1/actions/org.r-freebsd.fba.policy"; \

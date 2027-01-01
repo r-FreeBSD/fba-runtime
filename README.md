@@ -95,7 +95,7 @@ On FreeBSD:
 
 ```sh
 pkg install appjail libucl doas polkit python3 xephyr socat xauth \
-  sway xdg-dbus-proxy py312-pygobject gtk3
+  sway dbus xdg-dbus-proxy py312-pygobject gtk3
 make
 # Run the install step as administrator, or stage it with DESTDIR.
 make install

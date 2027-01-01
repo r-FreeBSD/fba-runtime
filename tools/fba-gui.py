@@ -119,6 +119,47 @@ def proxy_bus(address, path, accessibility=False, notifications=True, a11y_statu
         raise
 
 
+def private_bus_config(socket):
+    from xml.sax.saxutils import escape
+    return f"""<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path={escape(str(socket))}</listen>
+  <auth>EXTERNAL</auth>
+  <limit name="max_message_size">1048576</limit>
+  <limit name="max_connections_per_user">32</limit>
+  <limit name="max_names_per_connection">16</limit>
+  <policy context="default">
+    <allow send_destination="*" />
+    <allow receive_sender="*" />
+    <allow own="org.freedesktop.portal.Desktop" />
+    <allow own="org.freedesktop.Notifications" />
+    <allow own="org.a11y.Bus" />
+  </policy>
+</busconfig>
+"""
+
+
+def start_xdg_portal(session, app_id, policy, processes):
+    socket = session / "xdg-bus"
+    with tempfile.NamedTemporaryFile(mode="w", prefix="fba-session-bus-") as config:
+        config.write(private_bus_config(socket))
+        config.flush()
+        bus = desktop_process([str(PREFIX / "bin/dbus-daemon"), "--nofork", f"--config-file={config.name}"])
+        processes.append(bus)
+        ready(bus, socket.exists, "The app's private D-Bus session could not start")
+        socket.chmod(0o600)
+    (session / "documents").mkdir(mode=0o700)
+    args = [str(PREFIX / "bin/python3"), str(PREFIX / "libexec/fba-xdg-portal.py"), app_id, str(session)]
+    for flag in ("notifications", "accessibility"):
+        if policy[flag]:
+            args.append("--" + flag)
+    portal = desktop_process(args, env=dict(os.environ, GTK_USE_PORTAL="0"))
+    processes.append(portal)
+    ready(portal, (session / "xdg-ready").is_file, "The app's XDG FileChooser could not start")
+
+
 def has_render_node(dev=Path("/dev")):
     for path in sorted((dev / "dri").glob("renderD*")):
         if re.fullmatch(r"renderD[0-9]+", path.name):
@@ -225,6 +266,8 @@ def launch(app_id, desktop=False):
                                           env=dict(os.environ, GTK_USE_PORTAL="0"))
                 processes.append(portal)
                 ready(portal, lambda: (session / endpoint).exists(), "The file consent broker could not start")
+        if policy["file_open"]:
+            start_xdg_portal(session, app_id, policy, processes)
         if any(process.poll() is not None for process in processes):
             raise RuntimeError("A private desktop service stopped during setup")
         (session / "ready").touch(mode=0o600, exist_ok=False)

@@ -1702,7 +1702,8 @@ prepare_gui(const char *root, const char *state, const char *token, uid_t uid, c
 	struct { const char *name; bool required; bool regular; } endpoints[] = {
 		{ "ready", true, true }, { "wayland-1", m->wayland, false },
 		{ "X0", !m->wayland, false }, { "authority", !m->wayland, true },
-		{ "portal", m->file_open, false }, { "save-portal", m->file_save, false }, { "bus", m->notifications || m->accessibility, false },
+		{ "portal", m->file_open, false }, { "xdg-bus", m->file_open, false },
+		{ "xdg-ready", m->file_open, true }, { "save-portal", m->file_save, false }, { "bus", m->notifications || m->accessibility, false },
 		{ "a11y", m->accessibility, false }
 	};
 	bool ready = false;
@@ -1872,7 +1873,9 @@ run_app(const char *id, const char *username, const char *gui_token)
 		}
 		envp[n++] = m.file_save ? "FBA_SAVE_PORTAL_SOCKET=/.fba-session/save-portal" : "FBA_SAVE_PORTAL_SOCKET=";
 		envp[n++] = m.file_open ? "FBA_PORTAL_SOCKET=/.fba-session/portal" : "FBA_PORTAL_SOCKET=";
-		envp[n++] = (m.notifications || m.accessibility) ? "DBUS_SESSION_BUS_ADDRESS=unix:path=/.fba-session/bus" : "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent";
+		envp[n++] = m.file_open ? "DBUS_SESSION_BUS_ADDRESS=unix:path=/.fba-session/xdg-bus" :
+		    (m.notifications || m.accessibility) ? "DBUS_SESSION_BUS_ADDRESS=unix:path=/.fba-session/bus" :
+		    "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent";
 		envp[n++] = m.accessibility ? "AT_SPI_BUS_ADDRESS=unix:path=/.fba-session/a11y" : "AT_SPI_BUS_ADDRESS=unix:path=/nonexistent";
 	}
 	envp[n] = NULL;

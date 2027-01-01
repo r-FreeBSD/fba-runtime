@@ -82,6 +82,29 @@ launch cleans up the recorded session; see [BACKEND.md](BACKEND.md).
 server and private cookie/proxy. It retains X11's broader protocol attack surface;
 prefer `wayland` for new applications. Neither path exposes the host X cookie.
 
+## Standard XDG FileChooser
+
+Apps with `file-open` can call `org.freedesktop.portal.FileChooser.OpenFile` at
+`/org/freedesktop/portal/desktop` on their FBA session bus. For GTK apps that
+use a native file chooser, set `GTK_USE_PORTAL=1` in the app's launcher when
+it should use this interface. Direct GIO and portal clients can subscribe to
+the standard `Request.Response` signal and cancel with `Request.Close`.
+
+The desktop user chooses which local files to share. The app receives URIs
+inside `/.fba-session/documents`, backed by copies of the approved regular
+files. Edits to a copy stay in the app. Each launch can import up to 16 files
+and 64 MiB total, and the session copies are removed with the app's session.
+The interface supports ordinary single and multiple selections and file
+filters. Directory and writable requests fail closed.
+
+FBA uses a separate session bus for each app with `file-open`. When the
+same app has notification or accessibility permission, FBA relays only the
+corresponding filtered calls and signals. The standard read-only Settings
+interface exposes the host toolkit's color-scheme and reduced-motion preferences.
+Existing applications can keep using the FBA file-descriptor protocol below. The standard `SaveFile` route
+returns a failure response until FBA has a writable document projection.
+Apps can already use the separate FBA Save As protocol.
+
 ## Read-only file consent
 
 With `file-open`, the app receives `FBA_PORTAL_SOCKET=/.fba-session/portal`.

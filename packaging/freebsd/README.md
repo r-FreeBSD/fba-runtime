@@ -13,7 +13,7 @@ An administrator installs the host dependencies:
 
 ```sh
 pkg install appjail libucl doas python3 xephyr socat xauth \
-  sway xdg-dbus-proxy py312-pygobject gtk3
+  sway dbus xdg-dbus-proxy py312-pygobject gtk3
 ```
 
 From the repository root, build as an ordinary account:
