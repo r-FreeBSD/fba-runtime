@@ -1253,21 +1253,21 @@ app_idle(const char *appdir, const char *id)
 	return true;
 }
 
-static int open_quota_state(const char *, const char *, const struct passwd *);
+static int open_quota_state(const char *, const char *, uid_t, gid_t);
 
 static bool
-prepare_state(const char *id, const struct passwd *pw, const char *root,
+prepare_state(const char *id, uid_t uid, gid_t gid, const char *root,
 	char source[PATH_MAX], char target[PATH_MAX], bool limited)
 {
 	char parent[PATH_MAX];
 	struct stat st;
 	if (!ensure_directory(FBA_DATA, 0755) ||
-	    snprintf(parent, sizeof(parent), FBA_DATA "/%u", (unsigned)pw->pw_uid) >=
+	    snprintf(parent, sizeof(parent), FBA_DATA "/%u", (unsigned)uid) >=
 	    (int)sizeof(parent) || !ensure_directory(parent, 0755) ||
 	    snprintf(source, PATH_MAX, "%s/%s", parent, id) >= PATH_MAX ||
 	    snprintf(target, PATH_MAX, "%s/.fba-state", root) >= PATH_MAX)
 		return false;
-	int fd = limited ? open_quota_state(source, id, pw) :
+	int fd = limited ? open_quota_state(source, id, uid, gid) :
 	    open(source, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 	if (limited && fd == -1) {
 		fprintf(stderr, "App storage requires a mounted, quota-backed ZFS dataset; see the administrator setup guide\n");
@@ -1279,13 +1279,13 @@ prepare_state(const char *id, const struct passwd *pw, const char *root,
 		fd = open_owned_directory(AT_FDCWD, source);
 		if (fd == -1)
 			return false;
-		if (fchown(fd, pw->pw_uid, pw->pw_gid) == -1) {
+		if (fchown(fd, uid, gid) == -1) {
 			close(fd);
 			return false;
 		}
 	}
 	bool safe = fd >= 0 && fstat(fd, &st) == 0 &&
-	    st.st_uid == pw->pw_uid && (st.st_mode & 077) == 0;
+	    st.st_uid == uid && (st.st_mode & 077) == 0;
 	if (fd >= 0)
 		close(fd);
 	if (!safe || !ensure_directory(target, 0755)) {
@@ -1757,7 +1757,7 @@ static bool read_recorded_leases(bool *);
 #define FBA_DOCUMENTS "/var/db/fba/documents"
 
 static bool
-prepare_document_mount(const char *jail, char path[PATH_MAX])
+prepare_document_mount(const char *jail, uid_t uid, gid_t gid, char path[PATH_MAX])
 {
 	struct stat st;
 	char mountpoint[PATH_MAX];
@@ -1765,11 +1765,25 @@ prepare_document_mount(const char *jail, char path[PATH_MAX])
 		return errno == ENOENT;
 	if (!S_ISREG(st.st_mode) || st.st_uid != 0 || (st.st_mode & 022) ||
 	    !ensure_directory(FBA_DOCUMENTS, 0711) ||
-	    snprintf(mountpoint, sizeof(mountpoint), FBA_DOCUMENTS "/%s", jail) >= (int)sizeof(mountpoint) ||
-	    !create_directory(mountpoint, 0700))
+	    snprintf(mountpoint, sizeof(mountpoint), FBA_DOCUMENTS "/%s", jail) >= (int)sizeof(mountpoint))
 		return false;
-	strlcpy(path, mountpoint, PATH_MAX);
-	return true;
+	int parent = open_owned_directory(AT_FDCWD, FBA_DOCUMENTS);
+	if (parent == -1)
+		return false;
+	if (mkdirat(parent, jail, 0700) == -1) {
+		close(parent);
+		return false;
+	}
+	int directory = open_owned_directory(parent, jail);
+	bool ok = directory != -1 && fchown(directory, uid, gid) == 0;
+	if (directory != -1)
+		close(directory);
+	if (ok)
+		strlcpy(path, mountpoint, PATH_MAX);
+	else
+		unlinkat(parent, jail, AT_REMOVEDIR);
+	close(parent);
+	return ok;
 }
 
 /* The installed app directory survives updates and is replaced on reinstall. */
@@ -1897,13 +1911,12 @@ run_app(const char *id, const char *username, const char *gui_token)
 	}
 	if (!backend_prepare(&backend, jailname, root)) goto cleanup;
 	strlcpy(root, backend.root, sizeof(root));
-	if (m.gui && m.file_save && (!prepare_document_mount(jailname, documents) ||
-	    (documents[0] && (!prepare_document_target(backend.root) ||
-	    !document_identity(appdir, document_id) || chown(documents, pw->pw_uid, pw->pw_gid) == -1)))) {
+	if (m.gui && m.file_save && (!prepare_document_mount(jailname, pw->pw_uid, pw->pw_gid, documents) ||
+	    (documents[0] && (!prepare_document_target(backend.root) || !document_identity(appdir, document_id))))) {
 		fprintf(stderr, "Could not prepare the private document mount\n");
 		goto cleanup;
 	}
-	if (!prepare_state(id, pw, root, state_source, state_target, limited > 0))
+	if (!prepare_state(id, pw->pw_uid, pw->pw_gid, root, state_source, state_target, limited > 0))
 		goto cleanup;
 	if (m.gui) {
 		printf("FBA_SESSION {\"id\":\"%s\",\"uid\":%u,\"wayland\":%s,\"gpu\":%s,\"file_open\":%s,\"file_save\":%s,\"notifications\":%s,\"accessibility\":%s,\"document_mount\":\"%s\",\"document_identity\":\"%s\"}\n",

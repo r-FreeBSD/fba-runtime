@@ -85,14 +85,14 @@ check_disk_quota(char *dataset)
 }
 
 static int
-open_quota_state(const char *source, const char *id, const struct passwd *pw)
+open_quota_state(const char *source, const char *id, uid_t uid, gid_t gid)
 {
 	struct statfs parent, app;
 	char dataset[sizeof(parent.f_mntfromname)], mountpoint[PATH_MAX + 12];
 	if (statfs(FBA_DATA, &parent) == -1 || strcmp(parent.f_fstypename, "zfs") ||
 	    strcmp(parent.f_mntonname, FBA_DATA) ||
 	    snprintf(dataset, sizeof(dataset), "%s/%u-%s", parent.f_mntfromname,
-	    (unsigned)pw->pw_uid, id) >= (int)sizeof(dataset))
+	    (unsigned)uid, id) >= (int)sizeof(dataset))
 		return -1;
 	int fd = open(source, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 	if (fd == -1 && errno == ENOENT) {
@@ -110,7 +110,7 @@ open_quota_state(const char *source, const char *id, const struct passwd *pw)
 	    strcmp(app.f_mntfromname, dataset) || strcmp(app.f_mntonname, source) ||
 	    !check_disk_quota(dataset) || fstat(fd, &st) == -1 ||
 	    (st.st_uid == 0 && ((st.st_mode & 022) != 0 || fchmod(fd, 0700) == -1 ||
-	    fchown(fd, pw->pw_uid, pw->pw_gid) == -1))) {
+	    fchown(fd, uid, gid) == -1))) {
 		close(fd);
 		return -1;
 	}
