@@ -14,14 +14,14 @@
     <div>
       <p class="eyebrow">FreeBSD application runtime</p>
       <h1>Build and run<br>FreeBSD apps<br><em>as FBA bundles.</em></h1>
-      <p class="lead">Package a native application with its libraries and assets. Install it with explicit permissions and launch it as an ordinary user in an AppJail-managed jail.</p>
+      <p class="lead">Bundle a native app from source or an installed FreeBSD package. Install it with explicit permissions and launch it as an ordinary user in an AppJail-managed jail.</p>
       <div class="actions"><a class="primary" href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/GETTING-STARTED.md">Get started <span aria-hidden="true">→</span></a><a href="#workflow">See the workflow</a></div>
       <p class="status">Experimental · FreeBSD amd64</p>
     </div>
     <figure class="flow" aria-labelledby="flow-caption">
-      <figcaption id="flow-caption">From source to a running app</figcaption>
+      <figcaption id="flow-caption">From build recipe to a running app</figcaption>
       <ol>
-        <li><span class="symbol" aria-hidden="true">⌘</span><div><strong>Source and recipe</strong><small>Build on the target FreeBSD release</small></div></li>
+        <li><span class="symbol" aria-hidden="true">⌘</span><div><strong>Source or installed package</strong><small>Build on the target FreeBSD release</small></div></li>
         <li><span class="symbol" aria-hidden="true">◇</span><div><strong>Application bundle</strong><small>Executable, libraries and permissions</small></div><span class="tag">.fba</span></li>
         <li><span class="symbol" aria-hidden="true">▣</span><div><strong>Isolated launch</strong><small>AppJail and private per-user data</small></div></li>
       </ol>
@@ -41,7 +41,7 @@ fba run org.r-freebsd.HelloUI</code></pre>
   <section class="section existing-apps" id="existing-apps" aria-labelledby="existing-apps-title">
     <div>
       <h2 id="existing-apps-title">Package apps you already use</h2>
-      <p>Mousepad, Galculator and Evince run as FBAs on FreeBSD 15.1 using their original FreeBSD package executables. All three run offline.</p>
+      <p>Mousepad, Galculator and Evince run as FBAs on FreeBSD 15.1 using their original FreeBSD package executables. The recipes include the libraries, desktop files and license notices they need. All three run offline.</p>
       <p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/examples/existing-apps/README.md">Read the packaging guide →</a></p>
     </div>
     <div class="app-gallery">
