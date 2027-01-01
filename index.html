@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <header class="shell">
   <a class="brand" href="./" aria-label="FBA Runtime home"><span>F</span> FBA Runtime</a>
-  <nav aria-label="Primary"><a href="#workflow">Workflow</a><a href="#existing-apps">Existing apps</a><a href="#app-settings">App settings</a><a href="#documents">Documents</a><a href="https://github.com/r-FreeBSD/fba-runtime">GitHub ↗</a></nav>
+  <nav aria-label="Primary"><a href="#workflow">Workflow</a><a href="#app-settings">App settings</a><a href="#documents">Documents</a><a href="https://github.com/r-FreeBSD/fba-runtime">GitHub ↗</a></nav>
 </header>
 <main class="shell">
   <section class="hero">
@@ -37,28 +37,6 @@ fba info examples/hello-ui/dist/org.r-freebsd.HelloUI.fba
 
 <span># Run after administrator installation</span>
 fba run org.r-freebsd.HelloUI</code></pre>
-  </section>
-  <section class="section existing-apps" id="existing-apps" aria-labelledby="existing-apps-title">
-    <div>
-      <p class="eyebrow">Packaging preview</p>
-      <h2 id="existing-apps-title">Package apps you already use</h2>
-      <p>Mousepad, Galculator and Evince run as FBAs on FreeBSD 15.1 using their original FreeBSD package executables. All three run offline.</p>
-      <p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/7cd14a7f7507fa8be4b85c5a5a76e708b3595060/examples/existing-apps/README.md">Read the packaging guide →</a> · <a href="https://github.com/r-FreeBSD/fba-runtime/pull/15">Review the proposed changes →</a></p>
-    </div>
-    <div class="app-gallery">
-      <figure>
-        <a href="assets/freebsd-mousepad.png"><img src="assets/freebsd-mousepad.png" width="1024" height="768" alt="Mousepad showing two lines of text in a reopened document" loading="lazy"></a>
-        <figcaption><strong><a href="https://github.com/r-FreeBSD/fba-runtime/blob/7cd14a7f7507fa8be4b85c5a5a76e708b3595060/examples/existing-apps/README.md#mousepad">Mousepad build example</a></strong>Edit and reopen a document in the app’s private storage.</figcaption>
-      </figure>
-      <figure>
-        <a href="assets/freebsd-galculator.png"><img src="assets/freebsd-galculator.png" width="1024" height="768" alt="Galculator displaying 12 above the keypad" loading="lazy"></a>
-        <figcaption><strong><a href="https://github.com/r-FreeBSD/fba-runtime/blob/7cd14a7f7507fa8be4b85c5a5a76e708b3595060/examples/existing-apps/README.md#galculator">Galculator build example</a></strong>Calculate with the keypad or keyboard.</figcaption>
-      </figure>
-      <figure>
-        <a href="assets/freebsd-evince.png"><img src="assets/freebsd-evince.png" width="1024" height="768" alt="Evince displaying page two of a PDF selected with FBA’s file picker" loading="lazy"></a>
-        <figcaption><strong><a href="https://github.com/r-FreeBSD/fba-runtime/blob/7cd14a7f7507fa8be4b85c5a5a76e708b3595060/examples/existing-apps/README.md#evince">Evince build example</a></strong>Open an approved PDF. Save As uses <a href="#documents">writable document access</a>.</figcaption>
-      </figure>
-    </div>
   </section>
   <section class="section app-settings" id="app-settings">
     <div>

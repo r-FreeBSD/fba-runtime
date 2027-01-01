@@ -48,13 +48,3 @@ footer p { margin:0; }
 .preview h3 { margin-top:24px; }
 
 nav { flex-wrap:wrap; }
-
-.existing-apps { grid-template-columns:minmax(0,1fr); gap:20px; }
-.existing-apps > div > p { max-width:62ch; }
-.app-gallery { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
-.app-gallery figure { margin:0; padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
-.app-gallery figure > a { display:block; }
-.app-gallery img { display:block; width:100%; height:auto; border-radius:6px; }
-.app-gallery figcaption { margin:10px 0 0; color:var(--muted); font-size:.88rem; font-weight:400; }
-.app-gallery strong { display:block; color:var(--text); font-size:1rem; }
-@media (max-width:760px) { .app-gallery { grid-template-columns:1fr; } }
