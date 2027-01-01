@@ -58,7 +58,7 @@ cat > "$work/project/fba.json" <<'JSON'
     "summary": "Test the standard GTK file chooser in a jail",
     "command": "/app/probe", "license_file": "LICENSE",
     "permissions": {"network": false, "filesystem": [], "devices": ["wayland"],
-                    "desktop": {"file-open": true}}
+                    "desktop": {"file-open": true, "file-save": true}}
   },
   "build": {
     "command": ["sh", "-c", "cc -Wall -Wextra -Werror $(pkg-config --cflags gtk+-3.0) probe.c -o probe $(pkg-config --libs gtk+-3.0)"],
@@ -92,26 +92,66 @@ fba install --allow-unsigned "$work/project/dist/$app.fba"
 printf 'native FBA portal fixture\n' > "$work/approved.txt"
 su -m "$account" -c "fba run '$app'" > "$work/launcher.log" 2>&1 &
 launcher=$!
-window=
-for attempt in $(seq 1 100); do
-    window=$(xdotool search --onlyvisible --name "^Share a copy with $app$" 2>/dev/null | head -1)
-    if [ -n "$window" ]; then break; fi
-    if ! kill -0 "$launcher" 2>/dev/null; then exit 1; fi
-    sleep 0.2
-done
-test -n "$window"
-xdotool windowfocus --sync "$window" key --clearmodifiers ctrl+l
-sleep 0.5
-xdotool key --clearmodifiers ctrl+a
-xdotool type --clearmodifiers --delay 30 "$work/approved.txt"
-xdotool key --clearmodifiers Return
-sleep 0.5
-if xdotool getwindowname "$window" >/dev/null 2>&1; then
+select_file() {
+    title=$1
+    selected=$2
+    window=
+    for attempt in $(seq 1 100); do
+        window=$(xdotool search --onlyvisible --name "^$title$" 2>/dev/null | head -1)
+        if [ -n "$window" ]; then break; fi
+        if ! kill -0 "$launcher" 2>/dev/null; then return 1; fi
+        sleep 0.2
+    done
+    test -n "$window"
+    xdotool windowfocus --sync "$window" key --clearmodifiers ctrl+l
+    sleep 0.5
+    xdotool key --clearmodifiers ctrl+a
+    xdotool type --clearmodifiers --delay 30 "$selected"
     xdotool key --clearmodifiers Return
+    sleep 0.5
+    if xdotool getwindowname "$window" >/dev/null 2>&1; then
+        xdotool key --clearmodifiers Return
+    fi
+}
+select_file "Share a copy with $app" "$work/approved.txt"
+if [ "${FBA_TEST_XDG_WRITABLE:-0}" = 1 ]; then
+    install -d -o "$account" -g "$account" -m 0700 "$work/exports"
+    printf 'unrelated file\n' > "$work/exports/untouched.txt"
+    select_file "Save a document from $app" "$work/exports/approved-save.txt"
 fi
 wait "$launcher"
 launcher=
 grep -Fx 'gtk-standard-file-chooser=ok' "$work/launcher.log"
+if [ "${FBA_TEST_XDG_WRITABLE:-0}" = 1 ]; then
+    grep -Fx 'gtk-standard-save-file=ok' "$work/launcher.log"
+    grep -Fx 'first GTK save' "$work/exports/approved-save.txt"
+    chmod 0640 "$work/exports/approved-save.txt"
+    su -m "$account" -c "fba run '$app'" >> "$work/launcher.log" 2>&1
+    grep -Fx 'gtk-persistent-writable-document=ok' "$work/launcher.log"
+    grep -Fx 'updated from second GTK launch' "$work/exports/approved-save.txt"
+    grep -Fx 'unrelated file' "$work/exports/untouched.txt"
+    test "$(stat -f %Lp "$work/exports/approved-save.txt")" = 640
+    state="/var/db/fba/data/$(id -u "$account")/$app"
+    printf 'existing document\n' > "$work/exports/edit-existing.txt"
+    chown "$account:$account" "$work/exports/edit-existing.txt"
+    touch "$state/choose-edit"
+    su -m "$account" -c "fba run '$app'" >> "$work/launcher.log" 2>&1 &
+    launcher=$!
+    select_file "Share an editable file with $app" "$work/exports/edit-existing.txt"
+    wait "$launcher"
+    launcher=
+    rm "$state/choose-edit"
+    grep -Fx 'gtk-writable-open=ok' "$work/launcher.log"
+    grep -Fx 'edited through writable open' "$work/exports/edit-existing.txt"
+    touch "$state/expect-no-grant"
+    DOAS_USER="$account" /usr/local/libexec/fba-permissions-helper "$app" file-save off
+    su -m "$account" -c "fba run '$app'" > "$work/revoked.log" 2>&1
+    grep -Fx 'gtk-previous-grant=denied' "$work/revoked.log"
+    fba uninstall "$app"
+    fba install --allow-unsigned "$work/project/dist/$app.fba"
+    su -m "$account" -c "fba run '$app'" > "$work/reinstalled.log" 2>&1
+    grep -Fx 'gtk-previous-grant=denied' "$work/reinstalled.log"
+fi
 fba uninstall "$app"
 firewall > "$work/firewall-after"
 cmp "$work/firewall-before" "$work/firewall-after"

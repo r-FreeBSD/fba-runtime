@@ -8,12 +8,15 @@ LDFLAGS+=-L$(LOCALBASE)/lib
 LDLIBS+=-lucl -larchive -lcrypto -ljail
 PYTHON?=python3
 
-all: fba
+all: fba fba-xdg-documents
 
 fba: src/fba.c src/access.h src/backend.h src/desktop.h src/permissions.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ src/fba.c $(LDLIBS)
 
-test: fba
+fba-xdg-documents: src/xdg-documents.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ src/xdg-documents.c `pkg-config --cflags --libs fuse3`
+
+test: all
 	$(PYTHON) tests/test_runtime.py
 	$(PYTHON) tests/test_build.py
 	$(PYTHON) tests/test_portal.py
@@ -23,9 +26,10 @@ test: fba
 	$(PYTHON) tests/test_install.py
 	$(PYTHON) tests/test_action.py
 
-install: fba
+install: fba fba-xdg-documents
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/libexec
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/bin/fba
+	install -m 0555 fba-xdg-documents $(DESTDIR)$(PREFIX)/libexec/fba-xdg-documents
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-run-helper
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-permissions-helper
 	install -m 0555 fba $(DESTDIR)$(PREFIX)/libexec/fba-desktop-helper
@@ -68,10 +72,10 @@ install: fba
 	  install -m 0444 "$$source" "$$destination"; \
 	done
 
-package: fba
+package: all
 	PREFIX="$(PREFIX)" VERSION="$(VERSION)" sh packaging/freebsd/package.sh
 
 clean:
-	rm -f fba
+	rm -f fba fba-xdg-documents
 
 .PHONY: all test install package clean

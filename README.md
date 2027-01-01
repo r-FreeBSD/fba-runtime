@@ -94,7 +94,7 @@ bundle. Use the per-language examples as starting points for your recipe.
 On FreeBSD:
 
 ```sh
-pkg install appjail libucl doas polkit python3 xephyr socat xauth \
+pkg install appjail libucl pkgconf fusefs-libs3 doas polkit python3 xephyr socat xauth \
   sway dbus xdg-dbus-proxy py312-pygobject gtk3
 make
 # Run the install step as administrator, or stage it with DESTDIR.

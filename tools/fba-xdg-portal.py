@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """App-scoped XDG FileChooser service on FBA's private session bus."""
 import argparse
+import stat
+import tempfile
 import os
 from pathlib import Path
+import pwd
 import re
 import runpy
 import secrets
@@ -20,7 +23,8 @@ REQUEST = "org.freedesktop.portal.Request"
 LIMIT = 64 * 1024 * 1024
 MAX_FILES = 16
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW
-selected_file = runpy.run_path(str(Path(__file__).with_name("fba-portal.py")))["selected_file"]
+file_portal = runpy.run_path(str(Path(__file__).with_name("fba-portal.py")))
+selected_file = file_portal["selected_file"]
 
 FILE_INTERFACE = Gio.DBusNodeInfo.new_for_xml(f"""<node>
   <interface name="{CHOOSER}">
@@ -158,10 +162,73 @@ def forward_desktop(connection, upstream, notifications, accessibility):
         own(connection, A11Y)
 
 
+def grant_document(store, file, save):
+    file = Path(file)
+    if "\n" in os.fspath(file) or "\r" in os.fspath(file):
+        raise ValueError("Invalid document filename")
+    directory, name = file_portal["selected_parent"](file)
+    try:
+        parent = os.fstat(directory)
+        if parent.st_uid != os.getuid() or parent.st_mode & 0o022:
+            raise ValueError("Choose a folder you own that others cannot write")
+        file_portal["require_mode_acl"](directory)
+        try:
+            fd = os.open(name, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=directory)
+        except FileNotFoundError:
+            if not save:
+                raise
+        else:
+            try:
+                source = os.fstat(fd)
+                if not stat.S_ISREG(source.st_mode) or source.st_nlink != 1 or source.st_uid != os.getuid():
+                    raise ValueError("Choose a regular file owned by you")
+                file_portal["require_mode_acl"](fd)
+            finally:
+                os.close(fd)
+        path = file.parent.resolve(strict=True) / name
+        home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        grants = (home / ".local" / "share" / "fba-documents").resolve()
+        if any(path.is_relative_to(protected) for protected in (
+                Path("/var/db/fba").resolve(), grants, store.resolve())):
+            raise ValueError("FBA runtime files cannot be shared for writing")
+        verify = path.parent.stat()
+        if (verify.st_dev, verify.st_ino) != (parent.st_dev, parent.st_ino):
+            raise ValueError("The approved directory changed")
+        encoded = os.fsencode(path)
+        if len(encoded) + 2 > os.pathconf(path.parent, "PC_PATH_MAX"):
+            raise ValueError("Document path is too long")
+        records = [record for record in store.iterdir() if re.fullmatch(r"[0-9a-f]{32}", record.name)]
+        if len(records) >= 128:
+            raise ValueError("Document grant limit reached")
+        token = secrets.token_hex(16)
+        with tempfile.NamedTemporaryFile(dir=store, prefix=".new-", delete=False) as record:
+            try:
+                record.write(f"{parent.st_dev} {parent.st_ino}\n".encode() + encoded + b"\n")
+                record.flush()
+                os.fsync(record.fileno())
+                os.link(record.name, store / token)
+                try:
+                    folder = os.open(store, DIRECTORY)
+                    try:
+                        os.fsync(folder)
+                    finally:
+                        os.close(folder)
+                except OSError:
+                    (store / token).unlink()
+                    raise
+            finally:
+                Path(record.name).unlink(missing_ok=True)
+        return (Path("/.fba-documents") / token / name).as_uri()
+    finally:
+        os.close(directory)
+
+
 class FileChooser:
-    def __init__(self, connection, session, choose):
+    def __init__(self, connection, session, choose, file_open=True, document_store=None):
         self.connection = connection
         self.choose = choose
+        self.file_open = file_open
+        self.document_store = document_store
         self.remaining = LIMIT
         self.files = 0
         self.request = None
@@ -179,7 +246,7 @@ class FileChooser:
         options = {}
         vardict = parameters.get_child_value(2)
         for key, signature in (("handle_token", "s"), ("directory", "b"), ("writable", "b"),
-                               ("multiple", "b"), ("filters", "a(sa(us))")):
+                               ("multiple", "b"), ("filters", "a(sa(us))"), ("current_name", "s")):
             value = vardict.lookup_value(key, None)
             if value is not None:
                 if value.get_type_string() != signature:
@@ -199,11 +266,15 @@ class FileChooser:
         registration = self.connection.register_object(path, REQUEST_INTERFACE, self.close)
         self.request = (sender, path, registration, None)
         invocation.return_value(GLib.Variant("(o)", (path,)))
-        if method != "OpenFile" or options.get("directory") or options.get("writable"):
+        save = method == "SaveFile"
+        writable = save or options.get("writable", False)
+        if (options.get("directory") or (not save and not self.file_open) or
+                (writable and (self.document_store is None or options.get("multiple")))):
             GLib.idle_add(self.finish, path, 2)
             return
         try:
-            cancel = self.choose(options, lambda files: self.finish(path, 0 if files else 1, files))
+            options.update(save=save, writable=writable)
+            cancel = self.choose(options, lambda files: self.finish(path, 0 if files else 1, files, options))
             self.request = (sender, path, registration, cancel)
         except (OSError, ValueError, GLib.Error):
             GLib.idle_add(self.finish, path, 2)
@@ -220,7 +291,7 @@ class FileChooser:
         if self.request is not None and name == self.request[0] and not new:
             self.finish(self.request[1])
 
-    def finish(self, path, response=None, files=()):
+    def finish(self, path, response=None, files=(), options=None):
         if self.request is None or path != self.request[1]:
             return False
         sender, _, registration, cancel = self.request
@@ -231,7 +302,9 @@ class FileChooser:
         results = {}
         if response == 0:
             try:
-                results["uris"] = GLib.Variant("as", self.export(files))
+                uris = ([grant_document(self.document_store, files[0], options["save"])]
+                        if options and options["writable"] else self.export(files))
+                results["uris"] = GLib.Variant("as", uris)
             except (OSError, ValueError):
                 response = 2
         if response is not None:
@@ -288,8 +361,19 @@ class FileChooser:
 
 def gtk_chooser(Gtk, app_id):
     def choose(options, complete):
-        dialog = Gtk.FileChooserNative.new(f"Share a copy with {app_id}", None,
-                                           Gtk.FileChooserAction.OPEN, "Share copy", "Cancel")
+        save = options.get("save")
+        if save:
+            dialog = Gtk.FileChooserNative.new(f"Save a document from {app_id}", None,
+                                               Gtk.FileChooserAction.SAVE, "Save", "Cancel")
+            name = options.get("current_name", "document")
+            if 0 < len(name) <= 255 and "/" not in name and "\n" not in name:
+                dialog.set_current_name(name)
+            dialog.set_do_overwrite_confirmation(True)
+        else:
+            label = "Allow editing" if options.get("writable") else "Share copy"
+            title = "Share an editable file" if options.get("writable") else "Share a copy"
+            dialog = Gtk.FileChooserNative.new(f"{title} with {app_id}", None,
+                                               Gtk.FileChooserAction.OPEN, label, "Cancel")
         dialog.set_local_only(True)
         dialog.set_select_multiple(options.get("multiple") is True)
         for label, entries in options.get("filters", ())[:16]:
@@ -319,6 +403,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("app_id")
     parser.add_argument("session", type=Path)
+    parser.add_argument("--file-open", action="store_true")
+    parser.add_argument("--document-store", type=Path)
     parser.add_argument("--notifications", action="store_true")
     parser.add_argument("--accessibility", action="store_true")
     args = parser.parse_args()
@@ -330,7 +416,8 @@ def main():
     Gtk.init([])
     connection = connect(f"unix:path={args.session / 'xdg-bus'}")
     register_settings(connection, Gtk.Settings.get_default())
-    service = FileChooser(connection, args.session, gtk_chooser(Gtk, args.app_id))
+    service = FileChooser(connection, args.session, gtk_chooser(Gtk, args.app_id),
+                          args.file_open, args.document_store)
     if args.notifications or args.accessibility:
         forward_desktop(connection, connect(f"unix:path={args.session / 'bus'}"),
                         args.notifications, args.accessibility)

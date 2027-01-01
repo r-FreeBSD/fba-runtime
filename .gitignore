@@ -1,5 +1,6 @@
 # Build output
 /fba
+/fba-xdg-documents
 /target/
 /build/
 /dist/

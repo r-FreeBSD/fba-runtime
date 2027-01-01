@@ -19,7 +19,7 @@ repository's top-level directory.
 Ask an administrator to install the host dependencies:
 
 ```sh
-pkg install appjail libucl doas python3 xephyr socat xauth \
+pkg install appjail libucl pkgconf fusefs-libs3 doas python3 xephyr socat xauth \
   sway xdg-dbus-proxy py312-pygobject gtk3
 ```
 

@@ -51,7 +51,7 @@ def stage(workspace):
             config['source_commit'] = commit.stdout.strip()
     config['sdk_ref'] = os.environ.get('FBA_SDK_REF') or 'local checkout'
     shutil.copytree(SDK, workspace / STAGED, ignore=shutil.ignore_patterns(
-        '.git', STAGED, OUTPUT, 'target', 'dist', 'build', '__pycache__', '.zig-cache', 'fba'))
+        '.git', STAGED, OUTPUT, 'target', 'dist', 'build', '__pycache__', '.zig-cache', 'fba', 'fba-xdg-documents'))
     (workspace / STAGED / 'action-config.json').write_text(json.dumps(config))
     (workspace / OUTPUT).mkdir()
 
@@ -81,7 +81,7 @@ def build(workspace, config):
 def vm(workspace, config):
     if platform.system() != 'FreeBSD' or platform.machine() != 'amd64' or os.geteuid() != 0:
         raise ValueError('VM setup requires root in a disposable FreeBSD amd64 build VM')
-    subprocess.run(['pkg', 'install', '-y', 'libucl', 'python3', *config['packages']], check=True)
+    subprocess.run(['pkg', 'install', '-y', 'libucl', 'python3', 'pkgconf', 'fusefs-libs3', *config['packages']], check=True)
     try:
         pwd.getpwnam('fbabuild')
     except KeyError:

@@ -162,6 +162,27 @@ class FileChooserTests(unittest.TestCase):
             self.assertEqual(self.wait(replies), [(2, {})])
         self.assertEqual(list((self.session / "documents").iterdir()), [])
 
+    def test_save_grant_and_writable_open_validate_the_approved_file(self):
+        store = self.session / "grants"
+        store.mkdir(mode=0o700)
+        saved = self.session / "new.txt"
+        uri = self.portal.grant_document(store, saved, save=True)
+        self.assertTrue(uri.startswith("file:///.fba-documents/"))
+        self.assertFalse(saved.exists())
+        with self.assertRaisesRegex(ValueError, "runtime files"):
+            self.portal.grant_document(store, store / "forged-record", save=True)
+        selected = self.session / "source.txt"
+        uri = self.portal.grant_document(store, selected, save=False)
+        self.assertTrue(uri.endswith("/source.txt"))
+        linked = self.session / "linked.txt"
+        linked.symlink_to(selected)
+        with self.assertRaises(OSError):
+            self.portal.grant_document(store, linked, save=False)
+        hardlink = self.session / "hard.txt"
+        os.link(selected, hardlink)
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            self.portal.grant_document(store, selected, save=False)
+
     def test_close_is_sender_scoped_and_suppresses_response(self):
         path, replies = self.begin("OpenFile", "cancelled")
         second = self.portal.connect(self.address)

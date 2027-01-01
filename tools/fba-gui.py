@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import resource
 import secrets
@@ -62,6 +63,12 @@ def session_config(helper, app_id):
             or policy.get("uid") != os.getuid()
             or any(type(policy.get(flag)) is not bool for flag in flags)):
         raise ValueError("Invalid authorized session policy")
+    mountpoint = policy.get("document_mount", "")
+    document_id = policy.get("document_identity", "")
+    if not isinstance(mountpoint, str) or not isinstance(document_id, str) or (mountpoint and (
+            not policy["file_save"] or not re.fullmatch(r"/var/db/fba/documents/[A-Za-z0-9_-]+", mountpoint)
+            or not re.fullmatch(r"[0-9a-f]{32}", document_id))):
+        raise ValueError("Invalid authorized document mountpoint")
     return policy
 
 
@@ -155,9 +162,28 @@ def start_xdg_portal(session, app_id, policy, processes):
     for flag in ("notifications", "accessibility"):
         if policy[flag]:
             args.append("--" + flag)
+    if policy["file_open"]:
+        args.append("--file-open")
+    document_process = None
+    if policy.get("document_mount"):
+        home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        store = home / ".local" / "share" / "fba-documents" / app_id / policy["document_identity"]
+        if not home.is_absolute() or store.resolve().is_relative_to(Path("/var/db/fba").resolve()):
+            raise RuntimeError("The document grants must stay outside jailed app storage")
+        store.mkdir(mode=0o700, parents=True, exist_ok=True)
+        entry = store.lstat()
+        if not stat.S_ISDIR(entry.st_mode) or entry.st_uid != os.getuid() or entry.st_mode & 0o077:
+            raise RuntimeError("The document grant directory must be private")
+        document_process = desktop_process([str(PREFIX / "libexec/fba-xdg-documents"),
+                                            str(store), policy["document_mount"]])
+        processes.append(document_process)
+        ready(document_process, lambda: os.path.ismount(policy["document_mount"]),
+              "The private writable document filesystem could not start")
+        args.extend(("--document-store", str(store)))
     portal = desktop_process(args, env=dict(os.environ, GTK_USE_PORTAL="0"))
     processes.append(portal)
     ready(portal, (session / "xdg-ready").is_file, "The app's XDG FileChooser could not start")
+    return document_process
 
 
 def has_render_node(dev=Path("/dev")):
@@ -266,14 +292,15 @@ def launch(app_id, desktop=False):
                                           env=dict(os.environ, GTK_USE_PORTAL="0"))
                 processes.append(portal)
                 ready(portal, lambda: (session / endpoint).exists(), "The file consent broker could not start")
-        if policy["file_open"]:
-            start_xdg_portal(session, app_id, policy, processes)
+        document_process = None
+        if policy["file_open"] or policy.get("document_mount"):
+            document_process = start_xdg_portal(session, app_id, policy, processes)
         if any(process.poll() is not None for process in processes):
             raise RuntimeError("A private desktop service stopped during setup")
         (session / "ready").touch(mode=0o600, exist_ok=False)
         print(f"FBA UI: {app_id} / UID {os.getuid()} / {'isolated Wayland' if policy['wayland'] else 'legacy nested X11'}", flush=True)
         while helper.poll() is None:
-            if any(process.poll() is not None for process in processes):
+            if any(process.poll() is not None for process in processes if process is not document_process):
                 raise RuntimeError("A private desktop service closed unexpectedly")
             time.sleep(0.1)
         return helper.returncode
