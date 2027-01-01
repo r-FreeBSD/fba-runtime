@@ -1757,7 +1757,7 @@ static bool read_recorded_leases(bool *);
 #define FBA_DOCUMENTS "/var/db/fba/documents"
 
 static bool
-prepare_document_mount(const char *jail, const struct passwd *pw, char path[PATH_MAX])
+prepare_document_mount(const char *jail, char path[PATH_MAX])
 {
 	struct stat st;
 	char mountpoint[PATH_MAX];
@@ -1769,7 +1769,7 @@ prepare_document_mount(const char *jail, const struct passwd *pw, char path[PATH
 	    !create_directory(mountpoint, 0700))
 		return false;
 	strlcpy(path, mountpoint, PATH_MAX);
-	return chown(path, pw->pw_uid, pw->pw_gid) == 0;
+	return true;
 }
 
 /* The installed app directory survives updates and is replaced on reinstall. */
@@ -1805,11 +1805,8 @@ document_identity(const char *appdir, char identity[33])
 }
 
 static bool
-mount_documents(char *source, const char *root)
+prepare_document_target(const char *root)
 {
-	char target[PATH_MAX];
-	if (snprintf(target, sizeof(target), "%s/.fba-documents", root) >= (int)sizeof(target))
-		return false;
 	int directory = open_owned_directory(AT_FDCWD, root);
 	if (directory == -1)
 		return false;
@@ -1820,6 +1817,15 @@ mount_documents(char *source, const char *root)
 	if (mountpoint == -1)
 		return false;
 	close(mountpoint);
+	return true;
+}
+
+static bool
+mount_documents(char *source, const char *root)
+{
+	char target[PATH_MAX];
+	if (snprintf(target, sizeof(target), "%s/.fba-documents", root) >= (int)sizeof(target))
+		return false;
 	struct statfs *mounts;
 	int count = getmntinfo(&mounts, MNT_NOWAIT);
 	for (int i = 0; i < count; i++) {
@@ -1891,14 +1897,15 @@ run_app(const char *id, const char *username, const char *gui_token)
 	}
 	if (!backend_prepare(&backend, jailname, root)) goto cleanup;
 	strlcpy(root, backend.root, sizeof(root));
+	if (m.gui && m.file_save && (!prepare_document_mount(jailname, documents) ||
+	    (documents[0] && (!prepare_document_target(backend.root) ||
+	    !document_identity(appdir, document_id) || chown(documents, pw->pw_uid, pw->pw_gid) == -1)))) {
+		fprintf(stderr, "Could not prepare the private document mount\n");
+		goto cleanup;
+	}
 	if (!prepare_state(id, pw, root, state_source, state_target, limited > 0))
 		goto cleanup;
 	if (m.gui) {
-		if (m.file_save && (!prepare_document_mount(jailname, pw, documents) ||
-		    (documents[0] && !document_identity(appdir, document_id)))) {
-			fprintf(stderr, "Could not prepare the private document mount\n");
-			goto cleanup;
-		}
 		printf("FBA_SESSION {\"id\":\"%s\",\"uid\":%u,\"wayland\":%s,\"gpu\":%s,\"file_open\":%s,\"file_save\":%s,\"notifications\":%s,\"accessibility\":%s,\"document_mount\":\"%s\",\"document_identity\":\"%s\"}\n",
 			m.id, (unsigned)pw->pw_uid, m.wayland ? "true" : "false", m.gpu ? "true" : "false",
 			m.file_open ? "true" : "false", m.file_save ? "true" : "false", m.notifications ? "true" : "false", m.accessibility ? "true" : "false", documents, document_id);
