@@ -19,6 +19,9 @@ jobs:
   codeql:
     name: CodeQL C and C++ analysis
     runs-on: ubuntu-latest
+    env:
+      # Analyze the checkout directly. The cached C/C++ overlay reported stale main-branch locations.
+      CODEQL_OVERLAY_DATABASE_MODE: "none"
     permissions:
       contents: read
       security-events: write
