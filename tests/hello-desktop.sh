@@ -169,6 +169,15 @@ authenticate() {
 open_menu() {
     su -m "$user" -c "touch '$work/home/$1'"
 }
+check_internet() {
+    SSL_CERT_FILE=/etc/ssl/cert.pem \
+        jexec -u "$user" fba_HelloUI /usr/bin/fetch -4 -T 10 -q -o /dev/null https://example.com/
+}
+app_stopped() {
+    ! jls -j fba_HelloUI >/dev/null 2>&1 || return 1
+    # The launch helper still holds this lock while it cleans up after jail removal.
+    lockf -s -k -t 0 "/var/db/fba/locks/app-$id" /usr/bin/true
+}
 app_pid() {
     ps -axo pid,jid,comm | awk '$2 > 0 && $3 ~ /(^|\/)hello-ui$/ {print $1}' | grep .
 }
@@ -196,8 +205,30 @@ pid=$(wait_for app_pid)
 test -n "$pid"
 test -d "/var/db/fba/data/$uid/$id"
 procstat -e "$pid" | grep -q 'FBA_NETWORK=none'
+if [ "${FBA_TEST_DESKTOP_INTERNET:-0}" = 1 ]; then
+    if check_internet; then
+        echo "HTTPS unexpectedly worked with Internet access off" >&2
+        exit 1
+    fi
+fi
 kill -TERM "$pid"
-wait_for sh -c '! jls -j fba_HelloUI >/dev/null 2>&1'
+wait_for app_stopped
+
+if [ "${FBA_TEST_DESKTOP_INTERNET:-0}" = 1 ]; then
+    open_menu toggle
+    wait_for test ! -e "$work/home/toggle"
+    authenticate
+    wait_for permission on
+
+    open_menu launch
+    authenticate
+    pid=$(wait_for app_pid)
+    procstat -e "$pid" | grep -q 'FBA_NETWORK=internet'
+    check_internet
+    printf '%s\n' 'Hello World HTTPS followed the About Internet switch in both directions.'
+    kill -TERM "$pid"
+    wait_for app_stopped
+fi
 
 open_menu remove
 wait_for test ! -e "$work/home/remove"

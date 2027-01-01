@@ -141,8 +141,9 @@ already installed app.
 
 - **Internet off:** the app has no internet connection, even if the host can
   reach the internet.
-- **Internet requested:** the host must already support FBA's documented network
-  setup. Its firewall can still block the app. Unsupported setups refuse launch.
+- **Internet requested:** on stock FreeBSD the app can connect after
+  installation. Hosts with active PF need the managed setup described in
+  [network requirements](NETWORK.md). Administrator deny rules still apply.
 - **Devices requested:** only the approved devices already available to your
   account can be exposed. A GPU request does not guarantee acceleration.
 - **File opening:** the graphical sample asks you to choose a file in a host

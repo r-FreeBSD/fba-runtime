@@ -52,4 +52,4 @@ jobs:
             make clean all CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror"
             make package
             pkg add dist/fba-runtime-*.pkg
-            FBA_TEST_DESKTOP_VM=1 sh tests/hello-desktop.sh
+            FBA_TEST_DESKTOP_VM=1 FBA_TEST_DESKTOP_INTERNET=1 sh tests/hello-desktop.sh

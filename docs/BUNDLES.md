@@ -87,8 +87,9 @@ writable app home separately, so do not rely on writable image directories.
 JSON string fields must not contain control characters or embedded NULs.
 Duplicate keys are rejected and UCL include macros are disabled. The existing
 libucl parser also accepts its configuration syntax; authors should emit JSON
-for interoperability. Network permission must be an explicit boolean, but a
-true value requires the scoped PF backend described in [NETWORK.md](NETWORK.md).
+for interoperability. Network permission must be an explicit boolean. A true
+value requests Internet access. See [NETWORK.md](NETWORK.md) for stock FreeBSD
+and managed PF requirements.
 Host filesystem grants remain unsupported. Accepted device permissions are
 `inherited-terminal`, `nested-x11`, `wayland`, `gpu`, `audio-playback`,
 `audio-record`, and `camera`. `wayland` and `nested-x11` are mutually exclusive.

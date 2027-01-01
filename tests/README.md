@@ -81,6 +81,14 @@ devices, absence of other devices, newly attached test-disk denial, and restorat
 of the pre-existing devfs ruleset list. The external network checks require
 explicit opt-in. Physical DRM hardware is a separate acceptance test.
 
+## Hello World Internet switch
+
+The desktop CI job opens **About** from the Hello World launcher and exercises
+the **Internet access** switch. It starts the sample with access off and on,
+checks HTTPS from the app's jail, and compares firewall snapshots before and
+after. To run it in the same disposable desktop fixture, set
+`FBA_TEST_DESKTOP_INTERNET=1` alongside `FBA_TEST_DESKTOP_VM=1`.
+
 ## Desktop boundaries
 
 The host-side `test_portal.py` checks safe selected-file opening, intermediate and
