@@ -48,6 +48,10 @@ for package creation and staging into another directory.
 
 ## Build your first bundle
 
+Already have a native FreeBSD app installed? The
+[existing-app guide](../examples/existing-apps/README.md) shows how to bundle its
+original executable and includes examples for Mousepad, Galculator and Evince.
+
 The Go example is a small console app. An administrator installs its compiler:
 
 ```sh

@@ -156,7 +156,6 @@ main(int argc, char **argv)
 {
 	if (geteuid() == 0)
 		return 1;
-	g_setenv("GTK_USE_PORTAL", "1", TRUE);
 	g_setenv("GDK_PIXBUF_MODULE_FILE", "/usr/local/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache", TRUE);
 	g_setenv("XDG_DATA_DIRS", "/usr/local/share:/usr/share", TRUE);
 	g_setenv("GSETTINGS_BACKEND", "memory", TRUE);

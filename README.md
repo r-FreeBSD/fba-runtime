@@ -1,8 +1,8 @@
 # FreeBSD App (FBA) Runtime
 
-FBA builds application source into self-contained `.fba` bundles and launches
-their applications as ordinary users in FreeBSD jails managed by AppJail. Its goal is a BSD application
-distribution and sandboxing system with trusted packages, managed runtimes,
+FBA creates self-contained `.fba` bundles from application source or installed
+FreeBSD packages. It launches apps as ordinary users in FreeBSD jails managed by
+AppJail. Its goal is a BSD application distribution and sandboxing system with trusted packages, managed runtimes,
 permissions, updates, rollback, and desktop integration.
 
 This project is independent of the FreeBSD Project. The current implementation
@@ -35,6 +35,19 @@ The sample includes its source, locked Rust dependencies, build recipe, bundled
 runtime library list, license notices, and a saved greeting counter. The build
 recipe can also invoke a C/C++ or other native compiler through an argument
 array. Compilation and GUI execution refuse root privileges.
+
+## Package an existing FreeBSD app
+
+Build an FBA from an installed FreeBSD package using its original executable.
+The [existing-app guide](examples/existing-apps/README.md) shows how to bundle
+the app's libraries, desktop data and license notices.
+
+These apps are running as FBAs on FreeBSD 15.1 amd64 with Internet access off.
+
+| [Mousepad](examples/existing-apps/README.md#mousepad) | [Galculator](examples/existing-apps/README.md#galculator) | [Evince](examples/existing-apps/README.md#evince) |
+| --- | --- | --- |
+| [![Mousepad showing two lines of text in a reopened document](docs/screenshots/freebsd-mousepad.png)](docs/screenshots/freebsd-mousepad.png) | [![Galculator displaying 12 above the keypad](docs/screenshots/freebsd-galculator.png)](docs/screenshots/freebsd-galculator.png) | [![Evince displaying page two of a PDF selected with FBA’s file picker](docs/screenshots/freebsd-evince.png)](docs/screenshots/freebsd-evince.png) |
+| Edit and reopen a document in the app’s private storage. | Use the keypad or keyboard to calculate. | Open an approved PDF and use Save As when writable document access is enabled. |
 
 ## Status
 
@@ -132,7 +145,9 @@ make install
 ```
 
 The Python SDK and graphical frontend use the native `python3` command.
-Compilers are build-host tools; the example uses the `rust` package.
+Compilers are build-host tools; the example uses the `rust` package. See the
+[existing FreeBSD app examples](examples/existing-apps/README.md) to build FBAs
+from installed FreeBSD packages.
 
 The installation uses `PREFIX=LOCALBASE=/usr/local`. Use `DESTDIR` for staging; custom runtime prefixes are not supported as a release target. The runtime links
 against `libucl`, `libarchive`, `libcrypto`, and `libjail`. `libarchive` can come
