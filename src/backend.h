@@ -370,6 +370,30 @@ recover_network(const char *jailname, int lease)
 	return ok;
 }
 
+static bool
+release_documents(const char *root, const char *jail)
+{
+	char source[PATH_MAX], target[PATH_MAX];
+	struct statfs *mounts;
+	if (snprintf(source, sizeof(source), FBA_DOCUMENTS "/%s", jail) >= (int)sizeof(source) ||
+	    snprintf(target, sizeof(target), "%s/.fba-documents", root) >= (int)sizeof(target))
+		return false;
+	int count = getmntinfo(&mounts, MNT_NOWAIT);
+	if (count <= 0)
+		return false;
+	for (int i = 0; i < count; i++)
+		if (!strcmp(mounts[i].f_mntonname, target) &&
+		    (strcmp(mounts[i].f_fstypename, "nullfs") ||
+		    strcmp(mounts[i].f_mntfromname, source) || unmount(target, 0) == -1))
+			return false;
+	for (int i = 0; i < count; i++)
+		if (!strcmp(mounts[i].f_mntonname, source) &&
+		    (strcmp(mounts[i].f_fstypename, "fusefs") ||
+		    strcmp(mounts[i].f_mntfromname, "fba-documents") || unmount(source, 0) == -1))
+			return false;
+	return rmdir(source) == 0 || errno == ENOENT;
+}
+
 /* Unmount only the device and state mounts that a launch places in its session. */
 static bool
 recover_mounts(const char *appdir, const char *id, const AppBackend *backend)
@@ -431,6 +455,7 @@ recover_session(const char *appdir, const char *id, const char *jailname)
 	strlcpy(backend.name, jailname, sizeof(backend.name));
 	if (!backend_stop(&backend) ||
 	    (record.limited && !apply_jail_limits(jailname, true)) ||
+	    !release_documents(backend.root, jailname) ||
 	    (record.phase == NETWORK_TAGGED && !recover_network(jailname, record.lease)) ||
 	    !recover_mounts(appdir, id, &backend) ||
 	    !backend_release(&backend) || !forget_session(jailname)) {

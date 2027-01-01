@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import resource
 import secrets
@@ -62,6 +63,12 @@ def session_config(helper, app_id):
             or policy.get("uid") != os.getuid()
             or any(type(policy.get(flag)) is not bool for flag in flags)):
         raise ValueError("Invalid authorized session policy")
+    mountpoint = policy.get("document_mount", "")
+    document_id = policy.get("document_identity", "")
+    if not isinstance(mountpoint, str) or not isinstance(document_id, str) or (mountpoint and (
+            not policy["file_save"] or not re.fullmatch(r"/var/db/fba/documents/[A-Za-z0-9_-]+", mountpoint)
+            or not re.fullmatch(r"[0-9a-f]{32}", document_id))):
+        raise ValueError("Invalid authorized document mountpoint")
     return policy
 
 
@@ -117,6 +124,86 @@ def proxy_bus(address, path, accessibility=False, notifications=True, a11y_statu
     except BaseException:
         stop(process)
         raise
+
+
+def private_bus_config(socket):
+    from xml.sax.saxutils import escape
+    return f"""<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path={escape(str(socket))}</listen>
+  <auth>EXTERNAL</auth>
+  <limit name="max_message_size">1048576</limit>
+  <limit name="max_connections_per_user">32</limit>
+  <limit name="max_names_per_connection">16</limit>
+  <policy context="default">
+    <allow send_destination="*" />
+    <allow receive_sender="*" />
+    <allow own="org.freedesktop.portal.Desktop" />
+    <allow own="org.freedesktop.Notifications" />
+    <allow own="org.a11y.Bus" />
+  </policy>
+</busconfig>
+"""
+
+
+def start_xdg_portal(session, app_id, policy, processes):
+    socket = session / "xdg-bus"
+    with tempfile.NamedTemporaryFile(mode="w", prefix="fba-session-bus-") as config:
+        config.write(private_bus_config(socket))
+        config.flush()
+        bus = desktop_process([str(PREFIX / "bin/dbus-daemon"), "--nofork", f"--config-file={config.name}"])
+        processes.append(bus)
+        ready(bus, socket.exists, "The app's private D-Bus session could not start")
+        socket.chmod(0o600)
+    (session / "documents").mkdir(mode=0o700)
+    args = [str(PREFIX / "bin/python3"), str(PREFIX / "libexec/fba-xdg-portal.py"), app_id, str(session)]
+    for flag in ("notifications", "accessibility"):
+        if policy[flag]:
+            args.append("--" + flag)
+    if policy["file_open"]:
+        args.append("--file-open")
+    document_process = None
+    if policy.get("document_mount"):
+        home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        store = home / ".local" / "share" / "fba-documents" / app_id / policy["document_identity"]
+        if not home.is_absolute() or store.resolve().is_relative_to(Path("/var/db/fba").resolve()):
+            raise RuntimeError("The document grants must stay outside jailed app storage")
+        store.mkdir(mode=0o700, parents=True, exist_ok=True)
+        entry = store.lstat()
+        if not stat.S_ISDIR(entry.st_mode) or entry.st_uid != os.getuid() or entry.st_mode & 0o077:
+            raise RuntimeError("The document grant directory must be private")
+        document_process = desktop_process([str(PREFIX / "libexec/fba-xdg-documents"),
+                                            str(store), policy["document_mount"]])
+        processes.append(document_process)
+        ready(document_process, lambda: os.path.ismount(policy["document_mount"]),
+              "The private writable document filesystem could not start")
+        args.extend(("--document-store", str(store)))
+    portal = desktop_process(args, env=dict(os.environ, GTK_USE_PORTAL="0"))
+    processes.append(portal)
+    ready(portal, (session / "xdg-ready").is_file, "The app's XDG FileChooser could not start")
+    return document_process, portal
+
+
+def wait_for_app(helper, processes, document_process, xdg_portal):
+    with selectors.DefaultSelector() as selector:
+        selector.register(helper.stdout, selectors.EVENT_READ)
+        while helper.poll() is None:
+            # The helper closes this pipe before unmounting documents during teardown.
+            if selector.select(timeout=0.1):
+                return helper.wait(timeout=STOP_SECONDS)
+            if document_process is not None and document_process.poll() is not None:
+                if selector.select(timeout=0):
+                    return helper.wait(timeout=STOP_SECONDS)
+                stop(xdg_portal)
+                processes.remove(xdg_portal)
+                raise RuntimeError("The private writable document filesystem closed unexpectedly")
+            if any(process.poll() is not None for process in processes if process is not document_process):
+                if selector.select(timeout=0):
+                    return helper.wait(timeout=STOP_SECONDS)
+                raise RuntimeError("A private desktop service closed unexpectedly")
+        return helper.returncode
 
 
 def has_render_node(dev=Path("/dev")):
@@ -225,15 +312,14 @@ def launch(app_id, desktop=False):
                                           env=dict(os.environ, GTK_USE_PORTAL="0"))
                 processes.append(portal)
                 ready(portal, lambda: (session / endpoint).exists(), "The file consent broker could not start")
+        document_process = xdg_portal = None
+        if policy["file_open"] or policy.get("document_mount"):
+            document_process, xdg_portal = start_xdg_portal(session, app_id, policy, processes)
         if any(process.poll() is not None for process in processes):
             raise RuntimeError("A private desktop service stopped during setup")
         (session / "ready").touch(mode=0o600, exist_ok=False)
         print(f"FBA UI: {app_id} / UID {os.getuid()} / {'isolated Wayland' if policy['wayland'] else 'legacy nested X11'}", flush=True)
-        while helper.poll() is None:
-            if any(process.poll() is not None for process in processes):
-                raise RuntimeError("A private desktop service closed unexpectedly")
-            time.sleep(0.1)
-        return helper.returncode
+        return wait_for_app(helper, processes, document_process, xdg_portal)
     finally:
         if helper is not None and helper.stdout is not None:
             helper.stdout.close()
