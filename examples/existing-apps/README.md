@@ -13,12 +13,11 @@ pkg install mousepad galculator evince dejavu adwaita-icon-theme \
   gsettings-desktop-schemas
 ```
 
-From the checkout, build as an ordinary user. The final argument is optional
-and selects a subset of the examples.
+From the checkout, build as an ordinary user. The command below builds all three examples.
+To build one app, use its command in the walkthrough below.
 
 ```sh
 python3 examples/existing-apps/build.py ./dist
-python3 examples/existing-apps/build.py ./dist mousepad
 ```
 
 Review the generated metadata with `fba info ./dist/org.r-freebsd.Mousepad.fba`.
@@ -41,6 +40,15 @@ fba run org.r-freebsd.Evince
 
 ### Mousepad
 
+Build just Mousepad.
+
+```sh
+python3 examples/existing-apps/build.py ./dist mousepad
+```
+
+This creates `dist/org.r-freebsd.Mousepad.fba`. After installing that bundle,
+run `fba run org.r-freebsd.Mousepad`.
+
 Create a document and save it in the app's **Home** folder. Close the app,
 reopen the document, and make another edit. Mousepad's built-in choosers use
 private app storage.
@@ -49,11 +57,29 @@ private app storage.
 
 ### Galculator
 
+Build just Galculator.
+
+```sh
+python3 examples/existing-apps/build.py ./dist galculator
+```
+
+This creates `dist/org.r-freebsd.Galculator.fba`. After installing that bundle,
+run `fba run org.r-freebsd.Galculator`.
+
 Type `7 + 5 =` or use the buttons. The display should show `12`.
 
 ![Galculator displaying 12 on FreeBSD](../../docs/screenshots/freebsd-galculator.png)
 
 ### Evince
+
+Build just Evince.
+
+```sh
+python3 examples/existing-apps/build.py ./dist evince
+```
+
+This creates `dist/org.r-freebsd.Evince.fba`. After installing that bundle,
+run `fba run org.r-freebsd.Evince`.
 
 Use **Open** to choose a PDF in FBA's file picker. Move to another page. If the
 administrator has enabled [writable documents](../../docs/DESKTOP.md#standard-savefile-and-writable-documents),

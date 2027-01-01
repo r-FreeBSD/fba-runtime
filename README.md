@@ -44,7 +44,7 @@ the app's libraries, desktop data and license notices.
 
 These apps are running as FBAs on FreeBSD 15.1 amd64 with Internet access off.
 
-| Mousepad | Galculator | Evince |
+| [Mousepad](examples/existing-apps/README.md#mousepad) | [Galculator](examples/existing-apps/README.md#galculator) | [Evince](examples/existing-apps/README.md#evince) |
 | --- | --- | --- |
 | [![Mousepad showing two lines of text in a reopened document](docs/screenshots/freebsd-mousepad.png)](docs/screenshots/freebsd-mousepad.png) | [![Galculator displaying 12 above the keypad](docs/screenshots/freebsd-galculator.png)](docs/screenshots/freebsd-galculator.png) | [![Evince displaying page two of a PDF selected with FBA’s file picker](docs/screenshots/freebsd-evince.png)](docs/screenshots/freebsd-evince.png) |
 | Edit and reopen a document in the app’s private storage. | Use the keypad or keyboard to calculate. | Open an approved PDF and use Save As when writable document access is enabled. |
