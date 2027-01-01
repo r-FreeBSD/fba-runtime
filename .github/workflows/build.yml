@@ -36,17 +36,19 @@ jobs:
             FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 FBA_TEST_LANGUAGES=1 make test PYTHON=python3
             pkg delete -y fba-runtime
   desktop:
-    name: Test Hello World desktop launcher on FreeBSD 15.1
+    name: Test Hello World desktop launcher on FreeBSD 15.2
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: vmactions/freebsd-vm@v1
         with:
-          release: "15.1"
+          # FreeBSD 15.2 includes the process environment fix for ConsoleKit2 (PR 297512).
+          release: "15.2"
           prepare: |
             pkg install -y appjail libucl doas polkit py312-pygobject gtk3 python3 xephyr socat xauth sway xdg-dbus-proxy rust mesa-dri mesa-libs wayland libxkbcommon consolekit2 polkit-gnome xorg-vfbserver xdotool xfce4-wm
           run: |
             set -eu
+            freebsd-version -ru
             make clean all CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror"
             make package
             pkg add dist/fba-runtime-*.pkg

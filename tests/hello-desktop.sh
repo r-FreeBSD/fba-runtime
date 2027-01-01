@@ -120,11 +120,24 @@ while True:
         print("Desktop action:", action, flush=True)
     time.sleep(0.1)
 PY
-su -m "$user" -c "ck-launch-session dbus-run-session -- sh -c '
-    xfwm4 --compositor=off >/dev/null 2>&1 &
-    /usr/local/libexec/polkit-gnome-authentication-agent-1 >&2 &
-    exec python3 \"$work/menu.py\" \"$entry\"
-'" > "$work/session.log" 2>&1 </dev/null &
+cat > "$work/session.sh" <<'SH'
+set -eu
+consolekit_session() {
+    gdbus call --system --timeout 5 --dest org.freedesktop.ConsoleKit \
+        --object-path /org/freedesktop/ConsoleKit/Manager \
+        --method org.freedesktop.ConsoleKit.Manager.GetSessionForUnixProcess "$1"
+}
+
+session=$(consolekit_session "$$")
+xfwm4 --compositor=off >/dev/null 2>&1 &
+/usr/local/libexec/polkit-gnome-authentication-agent-1 >&2 &
+if [ "$(consolekit_session "$!")" != "$session" ]; then
+    echo "The authentication agent did not join the test ConsoleKit session" >&2
+    exit 1
+fi
+touch "$HOME/consolekit-ready"
+exec python3 "$1" "$2"
+SH
 
 wait_for() {
     for i in $(jot 60); do
@@ -160,7 +173,10 @@ app_pid() {
     ps -axo pid,jid,comm | awk '$2 > 0 && $3 ~ /(^|\/)hello-ui$/ {print $1}' | grep .
 }
 
-sleep 2
+wait_for xdotool getdisplaygeometry >/dev/null
+su -m "$user" -c "ck-launch-session dbus-run-session -- sh '$work/session.sh' '$work/menu.py' '$entry'" \
+    > "$work/session.log" 2>&1 </dev/null &
+wait_for test -f "$work/home/consolekit-ready"
 open_menu about
 wait_for window --name '^About Hello World$' >/dev/null
 open_menu toggle
