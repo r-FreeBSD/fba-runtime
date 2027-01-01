@@ -105,9 +105,13 @@ int main(void)
 	    record.lease == 3 && record.phase == NETWORK_CREATING);
 	assert(parse_session("fba-session-2 org.r-freebsd.HelloUI 3 2\n", jailname, &record) &&
 	    record.lease == 3 && record.phase == NETWORK_TAGGED);
+	assert(parse_session("fba-session-2 org.r-freebsd.HelloUI -2 0\n", jailname, &record) &&
+	    record.lease == USER_NETWORK_LEASE && record.phase == NETWORK_RESERVED);
+	assert(parse_session("fba-session-2 org.r-freebsd.HelloUI -2 2\n", jailname, &record) &&
+	    record.lease == USER_NETWORK_LEASE && record.phase == NETWORK_TAGGED);
 	const char *damaged[] = { "", "fba-session-2 org.r-freebsd.Other -1 0\n",
 	    "fba-session-2 org.r-freebsd.HelloUI -1\n", "fba-session-2 org.r-freebsd.HelloUI -1 1\n",
-	    "fba-session-2 org.r-freebsd.HelloUI -2 0\n", "fba-session-2 org.r-freebsd.HelloUI 64 0\n",
+	    "fba-session-2 org.r-freebsd.HelloUI -3 0\n", "fba-session-2 org.r-freebsd.HelloUI 64 0\n",
 	    "fba-session-2 org.r-freebsd.HelloUI 0 3\n", "fba-session-2 org.r-freebsd.HelloUI 0 2 extra\n" };
 	for (size_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++)
 		assert(!parse_session(damaged[i], jailname, &record));

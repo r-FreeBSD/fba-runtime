@@ -19,7 +19,7 @@ repository's top-level directory.
 Ask an administrator to install the host dependencies:
 
 ```sh
-pkg install appjail libucl doas python3 xephyr socat xauth \
+pkg install appjail libucl libslirp doas python3 xephyr socat xauth \
   sway xdg-dbus-proxy py312-pygobject gtk3
 ```
 
@@ -155,10 +155,10 @@ saved; the app gains no folder access. Existing files are never replaced, and
 this first version accepts files up to 64 MiB. Try **Save greeting as…** in the
 Hello World UI. Cancel creates no file.
 
-FBA does not replace host firewall rules, enable PF or turn on forwarding for
-you. Do not disable or replace your firewall to make an example run. Ask the
-administrator to review [network requirements](NETWORK.md) if you need internet
-access; keep the sample offline if those requirements conflict with host policy.
+On stock FreeBSD, an app approved for Internet access can connect as soon as
+you open it. Use **About → Permissions** to turn Internet access off or back on
+for that app. On a host with an active firewall, the administrator's rules still
+apply. If the app cannot open, see the [network requirements](NETWORK.md).
 The [language guide](../examples/languages/README.md#demonstrate-an-internet-grant)
 shows how an administrator-approved update grants or revokes internet access.
 

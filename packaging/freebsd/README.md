@@ -12,7 +12,7 @@ releases and architectures need separate qualification.
 An administrator installs the host dependencies:
 
 ```sh
-pkg install appjail libucl doas python3 xephyr socat xauth \
+pkg install appjail libucl libslirp doas python3 xephyr socat xauth \
   sway xdg-dbus-proxy py312-pygobject gtk3
 ```
 

@@ -5,12 +5,12 @@ VERSION?=0.5.0
 CFLAGS?=-O2 -Wall -Wextra -Wpedantic
 CPPFLAGS+=-I$(LOCALBASE)/include -DFBA_PREFIX='"$(PREFIX)"'
 LDFLAGS+=-L$(LOCALBASE)/lib
-LDLIBS+=-lucl -larchive -lcrypto -ljail
+LDLIBS+=-lucl -larchive -lcrypto -ljail -lslirp
 PYTHON?=python3
 
 all: fba
 
-fba: src/fba.c src/access.h src/backend.h src/desktop.h src/permissions.h
+fba: src/fba.c src/access.h src/user-network.h src/backend.h src/desktop.h src/permissions.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ src/fba.c $(LDLIBS)
 
 test: fba

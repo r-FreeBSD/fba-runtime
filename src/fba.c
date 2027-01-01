@@ -44,6 +44,7 @@
 #include <grp.h>
 #include <sys/jail.h>
 #include <sys/user.h>
+#include <slirp/libslirp.h>
 #include <jail.h>
 
 #ifndef FBA_PREFIX
@@ -1754,7 +1755,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 	bool mounted = false, clean = true;
 	char state_source[PATH_MAX], state_target[PATH_MAX], device_target[PATH_MAX] = "", device_ruleset[16] = "";
 	int exit_code = EX_SOFTWARE, jid = -1;
-	AppNetwork net = { 0 };
+	AppNetwork net = { .tap_fd = -1 };
 	AppBackend backend = { 0 };
 
 	if (geteuid() != 0) {
@@ -1789,7 +1790,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 		return EX_UNAVAILABLE;
 	if (!m.network && !record_session(jailname, id, -1, NETWORK_RESERVED)) {
 		fprintf(stderr, "Could not record the app session\n");
-		network_stop(&net);
+		network_stop(&net, jailname);
 		return EX_IOERR;
 	}
 	if (!backend_prepare(&backend, jailname, root)) goto cleanup;
@@ -1820,7 +1821,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 	mounted = true;
 	if (run_command(mount_argv[0], mount_argv, NULL) != 0)
 		goto cleanup;
-	if (m.network && !network_start(&net, root, jailname, id)) {
+	if (m.network && (!write_network_resolver(&net, root) || !network_start(&net, jailname, id))) {
 		fprintf(stderr, "Could not prepare the isolated app network\n");
 		goto cleanup;
 	}
@@ -1830,8 +1831,11 @@ run_app(const char *id, const char *username, const char *gui_token)
 		goto cleanup;
 	}
 	char *move_interface[] = { "/sbin/ifconfig", net.guest, "vnet", jailname, NULL };
-	if (m.network && (run_command(move_interface[0], move_interface, NULL) != 0 ||
-	    !network_in_jail(jid, &net))) {
+	if (m.network) {
+		net.moved = run_command(move_interface[0], move_interface, NULL) == 0;
+	}
+	if (m.network && (!net.moved || (net.lease == USER_NETWORK_LEASE &&
+	    !start_user_network(&net, pw)) || !network_in_jail(jid, &net))) {
 		fprintf(stderr, "Could not configure the isolated app network\n");
 		goto cleanup;
 	}
@@ -1880,6 +1884,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 	if (interrupted)
 		exit_code = 128 + interrupted;
 cleanup:
+	stop_user_network(&net);
 	if (desktop_lifetime >= 0) {
 		close(desktop_lifetime);
 		desktop_lifetime = -1;
@@ -1892,7 +1897,7 @@ cleanup:
 		fprintf(stderr, "Could not stop AppJail session %s; resources retained for administrator recovery\n", jailname);
 		return EX_OSERR;
 	}
-	if (!network_stop(&net)) {
+	if (!network_stop(&net, jailname)) {
 		fprintf(stderr, "FBA network cleanup failed; administrator recovery required\n");
 		exit_code = EX_OSERR;
 		clean = false;

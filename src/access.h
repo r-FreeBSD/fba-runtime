@@ -7,8 +7,9 @@
 typedef struct {
 	char host[IFNAMSIZ], guest[IFNAMSIZ], anchor[160], label[160], dns[INET_ADDRSTRLEN];
 	char gateway[INET_ADDRSTRLEN], guest_address[INET_ADDRSTRLEN];
-	int lease, lease_lock;
-	bool rules;
+	int lease, lease_lock, tap_fd;
+	pid_t broker;
+	bool rules, moved;
 } AppNetwork;
 
 static bool
@@ -249,6 +250,8 @@ lock_pf(void)
 	return open_lock("pf", LOCK_EX);
 }
 
+#include "user-network.h"
+
 static bool
 network_preflight(AppNetwork *net, const char *jailname, const char *id)
 {
@@ -277,6 +280,17 @@ network_preflight(AppNetwork *net, const char *jailname, const char *id)
 		fprintf(stderr, "Internet permission requires a non-loopback IPv4 nameserver in host resolv.conf\n");
 		return false;
 	}
+	int pf = host_pf_active();
+	if (pf < 0 || (pf == 0 && host_has_other_firewall())) {
+		fprintf(stderr, "Could not qualify the host firewall for FBA Internet access; see NETWORK.md\n");
+		return false;
+	}
+	if (pf == 0) {
+		/* These addresses exist only inside this app's jail and broker. */
+		network_addresses(net, 0);
+		net->lease = USER_NETWORK_LEASE;
+		return record_session(jailname, id, net->lease, NETWORK_RESERVED);
+	}
 	char *output = malloc(MAX_PF_OUTPUT);
 	int lock = lock_pf();
 	bool ok = output != NULL && lock != -1 && inspect_network(net, jailname, output) &&
@@ -292,8 +306,76 @@ network_preflight(AppNetwork *net, const char *jailname, const char *id)
 }
 
 static bool
-network_start(AppNetwork *net, const char *root, const char *jailname, const char *id)
+write_network_resolver(const AppNetwork *net, const char *root)
 {
+	char etc[PATH_MAX], path[PATH_MAX];
+	struct stat st;
+	if (snprintf(etc, sizeof(etc), "%s/etc", root) >= (int)sizeof(etc) ||
+	    !ensure_directory(etc, 0755) ||
+	    snprintf(path, sizeof(path), "%s/resolv.conf", etc) >= (int)sizeof(path))
+		return false;
+	if (lstat(path, &st) == 0 && (!S_ISREG(st.st_mode) || st.st_uid != 0 || st.st_nlink != 1))
+		return false;
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+	if (fd == -1)
+		return false;
+	bool ok = fchmod(fd, 0644) == 0 && dprintf(fd, "nameserver %s\n", net->dns) > 0;
+	if (close(fd) == -1)
+		ok = false;
+	return ok;
+}
+
+static bool
+prepare_user_tap(AppNetwork *net, const char *jailname, const char *id)
+{
+	char *load[] = { "/sbin/kldload", "-n", "if_tuntap", NULL };
+	if (run_command(load[0], load, NULL) != 0)
+		return false;
+	int control = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	if (control == -1)
+		return false;
+	struct ifreq request = { 0 };
+	strlcpy(request.ifr_name, "tap", sizeof(request.ifr_name));
+	bool created = record_session(jailname, id, net->lease, NETWORK_CREATING) &&
+	    ioctl(control, SIOCIFCREATE2, &request) == 0;
+	close(control);
+	if (!created)
+		return false;
+	strlcpy(net->host, request.ifr_name, sizeof(net->host));
+	strlcpy(net->guest, net->host, sizeof(net->guest));
+	char marker[160], device[sizeof(net->host) + sizeof("/dev/")];
+	snprintf(marker, sizeof(marker), "fba:%s", jailname);
+	snprintf(device, sizeof(device), "/dev/%s", net->host);
+	char *describe[] = { "/sbin/ifconfig", net->host, "description", marker, NULL };
+	if (run_command(describe[0], describe, NULL) != 0 ||
+	    !record_session(jailname, id, net->lease, NETWORK_TAGGED))
+		return false;
+	net->tap_fd = open(device, O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+	return net->tap_fd != -1;
+}
+
+static void
+stop_user_network(AppNetwork *net)
+{
+	if (net->tap_fd != -1) {
+		close(net->tap_fd);
+		net->tap_fd = -1;
+	}
+	if (net->broker > 0) {
+		kill(net->broker, SIGKILL);
+		while (waitpid(net->broker, NULL, 0) == -1 && errno == EINTR)
+			continue;
+		net->broker = 0;
+	}
+}
+
+static bool
+network_start(AppNetwork *net, const char *jailname, const char *id)
+{
+	if (net->lease == USER_NETWORK_LEASE)
+		return host_pf_active() == 0 && !host_has_other_firewall() &&
+		    prepare_user_tap(net, jailname, id);
+
 	char output[4096], external[IFNAMSIZ] = "";
 	char *route[] = { "/sbin/route", "-n", "get", "default", NULL };
 	if (!capture_command(route, output, sizeof(output)))
@@ -379,21 +461,7 @@ network_start(AppNetwork *net, const char *root, const char *jailname, const cha
 	char *configure[] = { "/sbin/ifconfig", net->host, "inet", gateway, "up", NULL };
 	if (run_command(configure[0], configure, NULL) != 0)
 		return false;
-	char etc[PATH_MAX], path[PATH_MAX];
-	struct stat st;
-	if (snprintf(etc, sizeof(etc), "%s/etc", root) >= (int)sizeof(etc) ||
-	    !ensure_directory(etc, 0755) ||
-	    snprintf(path, sizeof(path), "%s/resolv.conf", etc) >= (int)sizeof(path))
-		return false;
-	if (lstat(path, &st) == 0 && (!S_ISREG(st.st_mode) || st.st_uid != 0 || st.st_nlink != 1))
-		return false;
-	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
-	if (fd == -1)
-		return false;
-	bool ok = fchmod(fd, 0644) == 0 && dprintf(fd, "nameserver %s\n", net->dns) > 0;
-	if (close(fd) == -1)
-		ok = false;
-	return ok;
+	return true;
 }
 
 static bool
@@ -486,10 +554,31 @@ destroy_interface(const char *name)
 	return run_command(destroy[0], destroy, NULL) == 0;
 }
 
+static bool interface_belongs_to(const char *, const char *);
+
 static bool
-network_stop(AppNetwork *net)
+destroy_user_tap(const AppNetwork *net, const char *jailname)
 {
-	bool ok = !net->host[0] || destroy_interface(net->host);
+	/* The VNET may already have destroyed the TAP when its jail stopped. */
+	struct if_nameindex *interfaces = if_nameindex();
+	if (interfaces == NULL)
+		return false;
+	bool ok = true;
+	for (struct if_nameindex *i = interfaces; i->if_name; i++) {
+		if (!strcmp(net->host, i->if_name)) {
+			ok = interface_belongs_to(i->if_name, jailname) && destroy_interface(i->if_name);
+			break;
+		}
+	}
+	if_freenameindex(interfaces);
+	return ok;
+}
+
+static bool
+network_stop(AppNetwork *net, const char *jailname)
+{
+	bool ok = !net->host[0] || (net->lease == USER_NETWORK_LEASE && net->moved ?
+	    destroy_user_tap(net, jailname) : destroy_interface(net->host));
 	if (net->rules) {
 		int lock = lock_pf();
 		if (lock == -1 || !flush_network(net))

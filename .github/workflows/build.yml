@@ -25,7 +25,7 @@ jobs:
         with:
           release: "15.1"
           prepare: |
-            pkg install -y appjail libucl doas polkit python3 xephyr socat xauth sway xdg-dbus-proxy py312-pygobject gtk3 zig015 go openjdk21 libobjc2
+            pkg install -y appjail libucl libslirp doas polkit python3 xephyr socat xauth sway xdg-dbus-proxy py312-pygobject gtk3 zig015 go openjdk21 libobjc2
           run: |
             set -eu
             freebsd-version
@@ -45,7 +45,7 @@ jobs:
           # FreeBSD 15.2 includes the process environment fix for ConsoleKit2 (PR 297512).
           release: "15.2"
           prepare: |
-            pkg install -y appjail libucl doas polkit py312-pygobject gtk3 python3 xephyr socat xauth sway xdg-dbus-proxy rust mesa-dri mesa-libs wayland libxkbcommon consolekit2 polkit-gnome xorg-vfbserver xdotool xfce4-wm
+            pkg install -y appjail libucl libslirp doas polkit py312-pygobject gtk3 python3 xephyr socat xauth sway xdg-dbus-proxy rust mesa-dri mesa-libs wayland libxkbcommon consolekit2 polkit-gnome xorg-vfbserver xdotool xfce4-wm
           run: |
             set -eu
             freebsd-version -ru

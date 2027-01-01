@@ -22,7 +22,7 @@ licenselogic: "single"
 licenses: ["MIT"]
 deps: {
 MANIFEST
-for dependency in appjail libucl doas polkit python3 xephyr socat xauth sway xdg-dbus-proxy py312-pygobject gtk3; do
+for dependency in appjail libucl libslirp doas polkit python3 xephyr socat xauth sway xdg-dbus-proxy py312-pygobject gtk3; do
     pkg query '  "%n": { origin: "%o", version: "%v" },' "$dependency" >> "$work/manifest"
 done
 printf '}\n' >> "$work/manifest"

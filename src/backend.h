@@ -198,7 +198,7 @@ forget_session(const char *jailname)
 	    (unlink(path) == 0 || errno == ENOENT) && sync_sessions();
 }
 
-/* A lease of -1 records a run without internet access. */
+/* A lease of -1 is offline. USER_NETWORK_LEASE uses no host address. */
 typedef struct {
 	char id[128];
 	int lease;
@@ -213,7 +213,7 @@ parse_session(const char *text, const char *jailname, SessionRecord *record)
 	if (sscanf(text, "fba-session-2 %127s %d %d %c", record->id,
 	    &record->lease, &phase, &extra) != 3 ||
 	    !app_jail_name(expected, sizeof(expected), record->id) ||
-	    strcmp(expected, jailname) != 0 || record->lease < -1 || record->lease >= FBA_LEASES ||
+	    strcmp(expected, jailname) != 0 || record->lease < USER_NETWORK_LEASE || record->lease >= FBA_LEASES ||
 	    phase < NETWORK_RESERVED || phase > NETWORK_TAGGED ||
 	    (record->lease == -1 && phase != NETWORK_RESERVED))
 		return false;
@@ -337,11 +337,14 @@ recover_network(const char *jailname, int lease)
 	if (interfaces == NULL)
 		return false;
 	bool ok = true;
-	for (struct if_nameindex *i = interfaces; i->if_index != 0 || i->if_name != NULL; i++)
-		if (!strncmp(i->if_name, "epair", 5) && interface_belongs_to(i->if_name, jailname) &&
+	const char *prefix = lease == USER_NETWORK_LEASE ? "tap" : "epair";
+	for (struct if_nameindex *i = interfaces; i->if_name; i++)
+		if (!strncmp(i->if_name, prefix, strlen(prefix)) && interface_belongs_to(i->if_name, jailname) &&
 		    !destroy_interface(i->if_name))
 			ok = false;
 	if_freenameindex(interfaces);
+	if (lease == USER_NETWORK_LEASE)
+		return ok;
 
 	AppNetwork net = { 0 };
 	snprintf(net.anchor, sizeof(net.anchor), "fba/%s", jailname);
