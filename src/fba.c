@@ -2059,6 +2059,15 @@ cleanup:
 	signal(SIGINT, SIG_IGN);
 	signal(SIGTERM, SIG_IGN);
 	signal(SIGHUP, SIG_IGN);
+	if (net.lease == USER_NETWORK_LEASE && net.moved) {
+		/* Reclaim the TAP before VNET teardown can defer its return to the host. */
+		char *reclaim[] = { "/sbin/ifconfig", net.guest, "-vnet", jailname, NULL };
+		if (run_command(reclaim[0], reclaim, NULL) != 0) {
+			fprintf(stderr, "Could not reclaim the app TAP; administrator recovery required\n");
+			exit_code = EX_OSERR;
+			clean = false;
+		}
+	}
 	if (!backend_stop(&backend)) {
 		fprintf(stderr, "Could not stop AppJail session %s; resources retained for administrator recovery\n", jailname);
 		return EX_OSERR;
