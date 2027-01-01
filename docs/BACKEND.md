@@ -54,6 +54,53 @@ remain for administrator recovery; FBA never recursively deletes a live mounted
 session. Updates and removal also reject image-source mounts outside the app's
 installation directory.
 
+## Resource limits
+
+Administrators can require resource limits for every app launch on a FreeBSD
+host with RACCT/RCTL and ZFS. The profile needs no bundle changes. Existing
+installations keep their current launch behavior until an administrator enables
+it.
+
+| Resource | Limit |
+| --- | --- |
+| Processes and threads | 64 processes and 256 threads per jail, including descendants |
+| Memory | 2 GiB aggregate virtual address space, 1 GiB sampled resident memory threshold, and 1 GiB swap reservation per jail |
+| CPU | Jail-wide RCTL target of 50% of one CPU core, based on sampled CPU use |
+| Persistent storage | Up to 1 GiB per installed app and user, including cache and temporary files in app state |
+
+1. Enable `kern.racct.enable="1"` in `/boot/loader.conf`, reboot, and check
+   `sysctl -n kern.racct.enable` returns `1`.
+2. Mount an administrator-owned ZFS filesystem at `/var/db/fba/data`. On a
+   fresh host with an existing pool named `tank`, an example is
+   `zfs create -o mountpoint=/var/db/fba/data tank/fba-data`. Budget capacity
+   for the number of apps and users, and keep headroom in the backing pool.
+3. Once storage is ready, create the root-owned policy marker with
+   `install -o root -g wheel -m 0644 /dev/null /usr/local/etc/fba/require-resource-limits`.
+
+For an existing installation, stop all FBA apps and back up
+`/var/db/fba/data` before mounting the new filesystem. Move the old directory
+aside so the mount cannot hide your only copy. For each user and app with data
+to preserve, create a child dataset named `<parent-dataset>/<uid>-<app-id>`
+with a `quota` of at most `1G`, mounted at
+`/var/db/fba/data/<uid>/<app-id>`. Keep the UID parent directory root-owned
+and the app directory owned by that user with mode `0700`. Copy the data
+preserving ownership and permissions, then verify it before removing the backup.
+For fresh app data, FBA automatically creates this child dataset. For a smaller
+budget, an administrator can create the dataset with a lower quota before
+launch. Removing the policy marker returns launch to the previous behavior
+without removing any datasets.
+
+FreeBSD terminates the jailed process whose sampled resident usage puts the
+jail over its threshold. Memory can exceed that threshold between samples.
+
+With the marker present, FBA refuses launch if it cannot verify the app's
+storage quota or install its jail rules. FBA installs those rules before app
+code runs and removes them on exit or when recovering an owned session.
+Reserve the `fba_*` jail namespace for FBA so administrator rules for other
+jails stay independent. The policy covers jailed processes and their writable
+app filesystem. Host desktop brokers, device memory, Save As destinations,
+and total pool capacity have their own resource usage.
+
 ## Firewall preservation
 
 FBA does not use AppJail NAT, port exposure, virtual networks, bridge creation,
