@@ -108,7 +108,9 @@ The installation uses `PREFIX=LOCALBASE=/usr/local`. Use `DESTDIR` for staging; 
 against `libucl`, `libarchive`, `libcrypto`, and `libjail`. `libarchive` can come
 from base or ports; native package metadata records the library provider
 actually selected by the build. Build and staging do not change firewall or authorization policy.
-Install executables only into directories controlled by root.
+Install executables only into directories controlled by root. Administrators
+can enable [per-jail resource limits and app storage quotas](docs/BACKEND.md#resource-limits)
+on FreeBSD hosts with RACCT and ZFS.
 `make package` creates an experimental native package in `dist/`, recording the
 installed runtime dependency versions. Its file ownership is explicitly
 root/wheel even when built as an ordinary user.

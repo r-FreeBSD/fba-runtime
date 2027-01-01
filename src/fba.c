@@ -33,6 +33,7 @@
 #include <sys/mount.h>
 #include <sys/procctl.h>
 #include <sys/resource.h>
+#include <sys/rctl.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -50,6 +51,7 @@
 #define FBA_PREFIX "/usr/local"
 #endif
 #define FBA_DB "/var/db/fba/apps"
+#define FBA_DATA "/var/db/fba/data"
 #define FBA_JAILDIR "/var/db/fba/appjail/jails"
 #define FBA_KEYS FBA_PREFIX "/etc/fba/keys"
 #define MAX_MANIFEST (64 * 1024)
@@ -1251,19 +1253,26 @@ app_idle(const char *appdir, const char *id)
 	return true;
 }
 
+static int open_quota_state(const char *, const char *, const struct passwd *);
+
 static bool
 prepare_state(const char *id, const struct passwd *pw, const char *root,
-	char source[PATH_MAX], char target[PATH_MAX])
+	char source[PATH_MAX], char target[PATH_MAX], bool limited)
 {
 	char parent[PATH_MAX];
 	struct stat st;
-	if (!ensure_directory("/var/db/fba/data", 0755) ||
-	    snprintf(parent, sizeof(parent), "/var/db/fba/data/%u", (unsigned)pw->pw_uid) >=
+	if (!ensure_directory(FBA_DATA, 0755) ||
+	    snprintf(parent, sizeof(parent), FBA_DATA "/%u", (unsigned)pw->pw_uid) >=
 	    (int)sizeof(parent) || !ensure_directory(parent, 0755) ||
 	    snprintf(source, PATH_MAX, "%s/%s", parent, id) >= PATH_MAX ||
 	    snprintf(target, PATH_MAX, "%s/.fba-state", root) >= PATH_MAX)
 		return false;
-	int fd = open(source, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	int fd = limited ? open_quota_state(source, id, pw) :
+	    open(source, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (limited && fd == -1) {
+		fprintf(stderr, "App storage requires a mounted, quota-backed ZFS dataset; see the administrator setup guide\n");
+		return false;
+	}
 	if (fd == -1 && errno == ENOENT) {
 		if (!create_directory(source, 0700))
 			return false;
@@ -1738,11 +1747,13 @@ prepare_gui(const char *root, const char *state, const char *token, uid_t uid, c
 }
 
 enum NetworkPhase { NETWORK_RESERVED, NETWORK_CREATING, NETWORK_TAGGED };
-static bool record_session(const char *, const char *, int, enum NetworkPhase);
+static bool record_session(const char *, const char *, int, enum NetworkPhase, bool);
 static bool read_recorded_leases(bool *);
 
 #include "permissions.h"
 #include "access.h"
+#include "limits.h"
+
 #define FBA_DOCUMENTS "/var/db/fba/documents"
 
 static bool
@@ -1832,7 +1843,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 	char jailname[128], documents[PATH_MAX] = "", document_id[33] = "";
 	Manifest m;
 	struct passwd *pw;
-	bool mounted = false, clean = true;
+	bool mounted = false, clean = true, limits_recorded = false;
 	char state_source[PATH_MAX], state_target[PATH_MAX], device_target[PATH_MAX] = "", device_ruleset[16] = "";
 	int exit_code = EX_SOFTWARE, jid = -1;
 	AppNetwork net = { 0 };
@@ -1866,16 +1877,21 @@ run_app(const char *id, const char *username, const char *gui_token)
 		fprintf(stderr, "GUI apps require ordinary-user fba run and a dedicated nested display\n");
 		return EX_USAGE;
 	}
+	int limited = resource_limits_enabled();
+	if (limited < 0) {
+		fprintf(stderr, "Invalid administrator resource limits configuration\n");
+		return EX_CONFIG;
+	}
 	if (m.network && !network_preflight(&net, jailname, id))
 		return EX_UNAVAILABLE;
-	if (!m.network && !record_session(jailname, id, -1, NETWORK_RESERVED)) {
+	if (!m.network && !record_session(jailname, id, -1, NETWORK_RESERVED, false)) {
 		fprintf(stderr, "Could not record the app session\n");
 		network_stop(&net);
 		return EX_IOERR;
 	}
 	if (!backend_prepare(&backend, jailname, root)) goto cleanup;
 	strlcpy(root, backend.root, sizeof(root));
-	if (!prepare_state(id, pw, root, state_source, state_target))
+	if (!prepare_state(id, pw, root, state_source, state_target, limited > 0))
 		goto cleanup;
 	if (m.gui) {
 		if (m.file_save && (!prepare_document_mount(jailname, pw, documents) ||
@@ -1918,6 +1934,18 @@ run_app(const char *id, const char *username, const char *gui_token)
 	if (jid == -1 || interrupted) {
 		fprintf(stderr, "Could not create app jail: %s\n", jail_errmsg);
 		goto cleanup;
+	}
+	if (limited > 0) {
+		if (!jail_limits_available(jailname)) {
+			fprintf(stderr, "App jail resource limits require RACCT and a jail name without pre-existing RCTL rules\n");
+			goto cleanup;
+		}
+		if (!record_session(jailname, id, m.network ? net.lease : -1,
+		    m.network ? NETWORK_TAGGED : NETWORK_RESERVED, true))
+			goto cleanup;
+		limits_recorded = true;
+		if (!apply_jail_limits(jailname, false))
+			goto cleanup;
 	}
 	char *move_interface[] = { "/sbin/ifconfig", net.guest, "vnet", jailname, NULL };
 	if (m.network && (run_command(move_interface[0], move_interface, NULL) != 0 ||
@@ -1983,6 +2011,11 @@ cleanup:
 	if (!backend_stop(&backend)) {
 		fprintf(stderr, "Could not stop AppJail session %s; resources retained for administrator recovery\n", jailname);
 		return EX_OSERR;
+	}
+	if (limits_recorded && !apply_jail_limits(jailname, true)) {
+		fprintf(stderr, "App jail resource limits remain; administrator recovery required\n");
+		exit_code = EX_OSERR;
+		clean = false;
 	}
 	if (documents[0] && !release_documents(root, jailname)) {
 		fprintf(stderr, "FBA document cleanup failed; administrator recovery required\n");

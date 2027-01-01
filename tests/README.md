@@ -51,6 +51,31 @@ The opt-in SDK integration case compiles a C source file as `nobody` through
 compile preserves the previous artifact. The Rust UI has a persistence unit
 test (`cargo test --locked` in `examples/hello-ui`) and separate native GUI checks.
 
+## Resource limits
+
+On a disposable FreeBSD VM, enable the [resource limits profile](../docs/BACKEND.md#resource-limits)
+and provide active swap. Run the pressure probe and the installed Save As helper
+test with:
+
+```sh
+FBA_TEST_PRIVILEGED=1 FBA_TEST_RESOURCE_LIMITS=1 FBA_TEST_AUTH_HELPER=1 \
+  FBA_TEST_BROKER_PRESSURE=1 python3 tests/test_runtime.py \
+  RuntimeTests.test_app_resource_pressure_leaves_sibling_and_host_responsive \
+  RuntimeTests.test_save_portal_jail_permission_update_and_rollback
+```
+
+The jail probe checks process and virtual-memory denial, swap reservation,
+resident-memory enforcement, CPU throttling and storage quotas. It runs a timed
+host write and sibling FBA launch during each pressure phase. The Save As test
+uses the native protocol and ordinary-user broker with a synthetic chooser. It
+checks oversized and stalled uploads, a full 64 MiB stream, broker memory growth
+and recovery on the next save. The shorter upload timeout is confined to the
+test broker.
+
+The explicit internet tests below can also run with the resource limits profile
+enabled. This exercises concurrent online apps, interrupted-launch recovery and
+administrator PF verdicts while jail limits are active.
+
 ## Internet and device checks
 
 On a disposable VM only, after separately provisioning PF with the hooks in

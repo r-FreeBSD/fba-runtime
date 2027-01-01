@@ -10,7 +10,7 @@ PYTHON?=python3
 
 all: fba fba-xdg-documents
 
-fba: src/fba.c src/access.h src/backend.h src/desktop.h src/permissions.h
+fba: src/fba.c src/access.h src/backend.h src/limits.h src/desktop.h src/permissions.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ src/fba.c $(LDLIBS)
 
 fba-xdg-documents: src/xdg-documents.c

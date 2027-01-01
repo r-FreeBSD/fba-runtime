@@ -280,7 +280,7 @@ network_preflight(AppNetwork *net, const char *jailname, const char *id)
 	char *output = malloc(MAX_PF_OUTPUT);
 	int lock = lock_pf();
 	bool ok = output != NULL && lock != -1 && inspect_network(net, jailname, output) &&
-	    record_session(jailname, id, net->lease, NETWORK_RESERVED);
+	    record_session(jailname, id, net->lease, NETWORK_RESERVED, false);
 	if (!ok && net->lease_lock > 0) {
 		close(net->lease_lock);
 		net->lease_lock = 0;
@@ -309,7 +309,7 @@ network_start(AppNetwork *net, const char *root, const char *jailname, const cha
 	if (run_command(module[0], module, NULL) != 0) return false;
 	int control = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if (control == -1) return false;
-	if (!record_session(jailname, id, net->lease, NETWORK_CREATING)) {
+	if (!record_session(jailname, id, net->lease, NETWORK_CREATING, false)) {
 		close(control);
 		return false;
 	}
@@ -330,7 +330,7 @@ network_start(AppNetwork *net, const char *root, const char *jailname, const cha
 	snprintf(marker, sizeof(marker), "fba:%s", jailname);
 	char *describe[] = { "/sbin/ifconfig", net->host, "description", marker, NULL };
 	if (run_command(describe[0], describe, NULL) != 0 ||
-	    !record_session(jailname, id, net->lease, NETWORK_TAGGED))
+	    !record_session(jailname, id, net->lease, NETWORK_TAGGED, false))
 		return false;
 
 	char *interfaces[] = { "/sbin/pfctl", "-i", net->host, "-s", "Interfaces", "-v", NULL };
