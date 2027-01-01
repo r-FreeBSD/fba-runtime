@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <header class="shell">
   <a class="brand" href="./" aria-label="FBA Runtime home"><span>F</span> FBA Runtime</a>
-  <nav aria-label="Primary"><a href="#workflow">Workflow</a><a href="#app-settings">App settings</a><a href="https://github.com/r-FreeBSD/fba-runtime">GitHub ↗</a></nav>
+  <nav aria-label="Primary"><a href="#workflow">Workflow</a><a href="#app-settings">App settings</a><a href="#documents">Documents</a><a href="https://github.com/r-FreeBSD/fba-runtime">GitHub ↗</a></nav>
 </header>
 <main class="shell">
   <section class="hero">
@@ -41,9 +41,9 @@ fba run org.r-freebsd.HelloUI</code></pre>
   <section class="section app-settings" id="app-settings">
     <div>
       <h2>Manage an installed app</h2>
-      <p>Preview the About window with Hello World. Check the app's version and turn permissions such as internet access and graphics acceleration on or off for your account. Changes apply the next time the app starts.</p>
+      <p>Open About to check an installed app's version and permissions. Close the app before changing a switch and authenticate when prompted. Your choices stay within the bundle's declared permissions and apply on the next launch.</p>
       <pre><code>fba about org.r-freebsd.HelloUI</code></pre>
-      <p><a href="https://github.com/r-FreeBSD/fba-runtime/pull/7">View the About feature preview on GitHub →</a></p>
+      <p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/DESKTOP.md#change-an-installed-apps-permissions">About and authentication guide →</a></p>
       <figure>
         <a href="assets/hello-world-uninstall.png"><img src="assets/hello-world-uninstall.png" width="689" height="181" alt="Uninstall Hello World confirmation with Cancel and Uninstall buttons" loading="lazy"></a>
         <figcaption>Uninstall asks for confirmation and keeps saved app data.</figcaption>
@@ -56,8 +56,20 @@ fba run org.r-freebsd.HelloUI</code></pre>
   </section>
   <section class="capabilities" aria-label="Runtime capabilities">
     <article><h3>Scoped permissions</h3><p>Networking defaults to off. Internet access depends on the administrator’s existing PF policy. Wayland and user-approved file access are separate grants.</p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/NETWORK.md">Network policy →</a></article>
-    <article><h3>Save files with consent</h3><p>Apps can ask the host to open a Save As dialog. The user chooses a new filename, and the app receives permission to save that file.</p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/SAVE-AS.md">Save As guide →</a></article>
+    <article><h3>FBA Save As</h3><p>Apps can ask the host to open a Save As dialog. The user chooses a new filename, and the app receives permission to save that file.</p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/SAVE-AS.md">Save As guide →</a></article>
     <article><h3>Publisher trust</h3><p>Verify signed bundles, pin updates to the installed publisher and roll back to a previous app revision while keeping user data.</p><a href="https://github.com/r-FreeBSD/fba-runtime#use-update-and-remove-an-application">Install and update guide →</a></article>
+  </section>
+  <section class="section" aria-labelledby="limits-title">
+    <div><p class="eyebrow">Administrator option</p><h2 id="limits-title">Bound app resource use</h2><p>On hosts with RACCT/RCTL and ZFS, administrators can opt in to limits for jailed processes, memory, CPU and private app storage. The limits are not enabled automatically. Desktop brokers and exported host files have separate resource usage.</p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/BACKEND.md#resource-limits">Resource limits setup →</a></div>
+    <div><h3>Firewall requirements</h3><p>Current internet-enabled apps use the administrator-provisioned PF path. A bundle's internet permission never overrides a host firewall denial. Keep an app offline when host policy cannot meet the supported setup.</p></div>
+  </section>
+  <section class="section preview" id="documents" aria-labelledby="documents-title">
+    <div><p class="eyebrow">Administrator-enabled document access</p><h2 id="documents-title">Save and reopen approved files</h2><p>Compatible apps can use standard XDG SaveFile and writable single-file opening. You choose the file in a host dialog, confirm any replacement, and can reopen approved documents on later launches of the same installation. Other files in the folder stay outside the grant.</p><p>The FreeBSD document view requires administrator setup. Turning off File Save hides it on the next launch. The separate FBA Save As export remains available without this profile.</p><a href="https://github.com/r-FreeBSD/fba-runtime/blob/main/docs/DESKTOP.md#standard-savefile-and-writable-documents">Document permissions and setup →</a></div>
+    <figure><a href="assets/xdg-save-file.png"><img src="assets/xdg-save-file.png" width="1106" height="856" alt="Standard XDG SaveFile chooser demonstrated on FreeBSD" loading="lazy"></a><figcaption>Standard SaveFile on FreeBSD with administrator-enabled document access.</figcaption></figure>
+  </section>
+  <section class="section" id="previews" aria-labelledby="preview-title">
+    <div><p class="eyebrow">Networking preview</p><h2 id="preview-title">Zero-setup networking preview</h2><p>PR #14 is under review. It proposes internet access on stock FreeBSD without PF setup or forwarding changes. Active PF retains the managed path. A rejected policy cannot silently fall back to another path. Follow the managed PF requirements when using main.</p><a href="https://github.com/r-FreeBSD/fba-runtime/pull/14">Review networking preview — PR #14 →</a></div>
+    <div><h3>Start offline today</h3><p>The Zig, Go, Java and Objective-C console recipes default to no internet, host filesystem or device access. Build and run one without changing firewall policy.</p><a href="https://github.com/r-FreeBSD/fba-runtime/tree/main/examples/languages">Choose a language example →</a></div>
   </section>
 </main>
 <footer class="shell"><p>FBA is an independent project. It is not affiliated with the FreeBSD Project.</p><a href="https://github.com/r-FreeBSD/fba-runtime">Source repository ↗</a></footer>

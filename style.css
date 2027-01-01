@@ -40,3 +40,11 @@ article { padding:20px; background:var(--surface); border:1px solid var(--line);
 footer p { margin:0; }
 @media (max-width:760px) { .hero,.section,.capabilities { grid-template-columns:1fr; } }
 @media (max-width:420px) { header,footer { flex-wrap:wrap; gap:8px 16px; } .shell { width:calc(100% - 32px); } .tag { display:none; } }
+
+.preview { align-items:start; }
+.preview figure { margin:0; }
+.preview img { display:block; width:100%; height:auto; border:1px solid var(--line); border-radius:12px; }
+.preview figcaption { margin:10px 0 0; color:var(--muted); font-size:.88rem; font-weight:400; }
+.preview h3 { margin-top:24px; }
+
+nav { flex-wrap:wrap; }
