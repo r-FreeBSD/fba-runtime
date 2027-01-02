@@ -106,13 +106,13 @@ and total pool capacity have their own resource usage.
 FBA does not use AppJail NAT, port exposure, virtual networks, bridge creation,
 OCI or firewall provisioning in this backend. Its private configuration disables
 AppJail firewall selection, and its jail template contains no network hooks.
-Offline apps keep an empty VNET. Internet-enabled apps keep the existing scoped
-PF implementation described in [NETWORK.md](NETWORK.md).
+Offline apps keep an empty VNET. [Internet-enabled apps](NETWORK.md) use a
+private TAP on stock FreeBSD or a managed VNET on a qualified PF host.
 
 Launching an app never reloads root PF rules, enables PF/forwarding, edits
 `/etc/pf.conf`, or adds host AppJail firewall hooks. Only FBA's owned child anchor
 and per-run states are changed. Existing root rules, unrelated anchors, tables,
-states and forwarding policy remain intact. Internet still requires the existing
+states and forwarding policy remain intact. The managed path requires an
 administrator-provisioned non-quick `fba/*` hook, root default deny, interface-bound
 passes and forwarding. Legacy quick hooks/floating states and other unsupported
 policies fail closed. FBA adds no pass rules, so the host alone authorizes traffic.
@@ -124,7 +124,7 @@ Before creating anything, FBA writes a record for the launch to
 `/var/db/fba/sessions/fba_<app-name>`, and removes it after a clean exit. When the
 next launch, update, rollback, uninstall or permission change finds a record and
 the jail has no processes, it stops the empty jail and removes the recorded
-epair and PF child anchor, the session's own device and state mounts, its image
+TAP or epair and PF child anchor, the session's own device and state mounts, its image
 mount and its metadata. Each item must match what that launch would have created;
 anything unexpected is left in place and the operation is refused. FBA keeps the
 record and address reserved if the run was interrupted during interface creation

@@ -101,6 +101,7 @@ class LanguageTests(unittest.TestCase):
             commands = [['mount', '-p'], ['jls', '-n'], ['ifconfig', '-l'],
                         ['sysctl', '-n', 'net.inet.ip.forwarding'], ['devfs', 'rule', 'showsets']]
             pf = Path('/dev/pf').exists()
+            exercise_network = not pf or os.environ.get('FBA_TEST_LANGUAGE_NETWORK') == '1'
             if pf:
                 commands += [['pfctl', '-sr'], ['pfctl', '-sn'], ['pfctl', '-t', 'fba_test_canary', '-Ts']]
             before = [subprocess.check_output(command) for command in commands]
@@ -127,7 +128,8 @@ class LanguageTests(unittest.TestCase):
                 self.assertEqual(before, [subprocess.check_output(command) for command in commands])
                 self.assertEqual(states, ssh_states())
                 self.assertEqual(disk_policy, Path('/etc/pf.conf').read_bytes() if Path('/etc/pf.conf').exists() else None)
-                if network == 'internet':
+                self.assertEqual(Path('/dev/pf').exists(), pf)
+                if pf and network == 'internet':
                     anchor = 'fba/fba_' + self.id.removeprefix('org.r-freebsd.')
                     for selector in ('-sr', '-sn', '-sTables'):
                         self.assertEqual(subprocess.check_output(['pfctl', '-a', anchor, selector]), b'')
@@ -137,23 +139,19 @@ class LanguageTests(unittest.TestCase):
             launch('none', 0, 2)
             self.cli('update', '--allow-unsigned', bundle(2, True))
             count = 2
-            if os.environ.get('FBA_TEST_LANGUAGE_NETWORK') == '1':
-                self.assertTrue(pf)
+            if exercise_network:
                 try:
-                    connection = socket.create_connection(('1.1.1.1', 443), timeout=2)
-                    connection.close(); expected_tcp = 1
-                except OSError: expected_tcp = 0
+                    with socket.create_connection(('1.1.1.1', 443), timeout=2):
+                        expected_tcp = 1
+                except OSError:
+                    expected_tcp = 0
                 launch('internet', expected_tcp, 3)
                 count = 3
-            elif not pf:
-                self.assertIn('administrator-installed', self.cli('run', '--user', account.pw_name, self.id, success=False).stderr)
             self.cli('update', '--allow-unsigned', bundle(3, False))
             launch('none', 0, count + 1)
             self.cli('rollback', self.id)
-            if os.environ.get('FBA_TEST_LANGUAGE_NETWORK') == '1':
+            if exercise_network:
                 launch('internet', expected_tcp, count + 2)
-            elif not pf:
-                self.assertIn('administrator-installed', self.cli('run', '--user', account.pw_name, self.id, success=False).stderr)
             self.cli('uninstall', self.id)
             self.assertTrue((state / 'counter').exists(), 'uninstall must retain app data')
             self.assertFalse(app.exists())

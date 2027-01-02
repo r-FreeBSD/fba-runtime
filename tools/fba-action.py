@@ -72,7 +72,7 @@ def build(workspace, config):
               'recipe': config['recipe'], 'permissions': recipe['app']['permissions'], 'sha256': digest,
               'requested_packages': config['packages'], 'bundle_info': info,
               'sdk_source_sha256': {name: hashlib.sha256((SDK / name).read_bytes()).hexdigest()
-                                    for name in ('src/fba.c', 'src/access.h', 'src/backend.h', 'tools/fba-build.py')}}
+                                    for name in ('src/fba.c', 'src/access.h', 'src/user-network.h', 'src/backend.h', 'tools/fba-build.py')}}
     (workspace / OUTPUT / 'build-info.json').write_text(json.dumps(report, indent=2) + '\n')
     print(info, end='')
     print('Unsigned bundle:', bundle)
@@ -81,7 +81,7 @@ def build(workspace, config):
 def vm(workspace, config):
     if platform.system() != 'FreeBSD' or platform.machine() != 'amd64' or os.geteuid() != 0:
         raise ValueError('VM setup requires root in a disposable FreeBSD amd64 build VM')
-    subprocess.run(['pkg', 'install', '-y', 'libucl', 'python3', 'pkgconf', 'fusefs-libs3', *config['packages']], check=True)
+    subprocess.run(['pkg', 'install', '-y', 'libucl', 'libslirp', 'python3', 'pkgconf', 'fusefs-libs3', *config['packages']], check=True)
     try:
         pwd.getpwnam('fbabuild')
     except KeyError:

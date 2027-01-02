@@ -35,7 +35,18 @@ connect_to(const char *ip, unsigned port)
 int
 main(void)
 {
-	if (getuid() == 0 || !getenv("FBA_NETWORK") || strcmp(getenv("FBA_NETWORK"), "internet"))
+	const char *permission = getenv("FBA_NETWORK");
+	if (getuid() == 0 || !permission)
+		return 1;
+#ifdef FBA_TEST_TOGGLE_NETWORK
+	if (!strcmp(permission, "none")) {
+		if (connect_to("1.1.1.1", 443))
+			return 6;
+		puts("public-tcp=denied by app permission");
+		return 0;
+	}
+#endif
+	if (strcmp(permission, "internet"))
 		return 1;
 	struct addrinfo *addresses = NULL;
 	if (getaddrinfo("example.com", "443", NULL, &addresses) != 0)
@@ -43,6 +54,10 @@ main(void)
 	freeaddrinfo(addresses);
 	if (!connect_to("1.1.1.1", 443))
 		return 3;
+#ifdef TEST_HOST
+	if (connect_to(TEST_HOST, TEST_HOST_PORT))
+		return 7;
+#endif
 	if (connect_to("10.253.0.1", 22) || connect_to("192.168.122.1", 22) ||
 	    connect_to("169.254.169.254", 80))
 		return 4;

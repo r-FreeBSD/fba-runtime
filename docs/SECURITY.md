@@ -24,8 +24,10 @@ installed app ID and authenticated identity, not arbitrary commands or user
 substitution. The ordinary `fba-session-child` supervisor refuses privileged or
 mismatched real/effective credentials and is not a privileged command executor.
 
-Network-off apps have an empty VNET. Internet grants require separately provisioned
-host PF hooks/forwarding, expose outbound public IPv4 plus scoped DNS, and deny
+Network-off apps have an empty VNET. On stock FreeBSD, a private TAP and
+unprivileged process provide IPv4 egress with ordinary host sockets. With
+active PF, egress requires administrator-provisioned hooks and forwarding.
+Both paths expose outbound public IPv4 plus scoped DNS and deny
 host/private/IPv6 access. FBA adds no pass rules: host policy authorizes traffic
 and owns state creation. A non-quick hook, default deny and interface-bound host
 states are required; incompatible policies fail closed without being rewritten.

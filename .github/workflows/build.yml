@@ -25,7 +25,7 @@ jobs:
         with:
           release: "15.1"
           prepare: |
-            pkg install -y appjail libucl pkgconf fusefs-libs3 doas polkit python3 xephyr socat xauth sway xdg-dbus-proxy py312-pygobject gtk3 zig015 go openjdk21 libobjc2
+            pkg install -y appjail libucl libslirp pkgconf fusefs-libs3 doas polkit python3 xephyr socat xauth sway xdg-dbus-proxy py312-pygobject gtk3 zig015 go openjdk21 libobjc2
           run: |
             set -eu
             freebsd-version
@@ -33,7 +33,7 @@ jobs:
             make clean all CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror"
             make package
             pkg add dist/fba-runtime-*.pkg
-            FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 FBA_TEST_LANGUAGES=1 make test PYTHON=python3
+            FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 FBA_TEST_LANGUAGES=1 FBA_TEST_NETWORK_STOCK=1 make test PYTHON=python3
             pkg delete -y fba-runtime
   desktop:
     name: Test Hello World desktop launcher on FreeBSD 15.2
@@ -45,14 +45,14 @@ jobs:
           # FreeBSD 15.2 includes the process environment fix for ConsoleKit2 (PR 297512).
           release: "15.2"
           prepare: |
-            pkg install -y appjail libucl pkgconf fusefs-libs3 doas polkit py312-pygobject gtk3 python3 xephyr socat xauth sway xdg-dbus-proxy rust mesa-dri mesa-libs wayland libxkbcommon consolekit2 polkit-gnome xorg-vfbserver xdotool xfce4-wm
+            pkg install -y appjail libucl libslirp pkgconf fusefs-libs3 doas polkit py312-pygobject gtk3 python3 xephyr socat xauth sway xdg-dbus-proxy rust mesa-dri mesa-libs wayland libxkbcommon consolekit2 polkit-gnome xorg-vfbserver xdotool xfce4-wm
           run: |
             set -eu
             freebsd-version -ru
             make clean all CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror"
             make package
             pkg add dist/fba-runtime-*.pkg
-            FBA_TEST_DESKTOP_VM=1 sh tests/hello-desktop.sh
+            FBA_TEST_DESKTOP_VM=1 FBA_TEST_DESKTOP_INTERNET=1 sh tests/hello-desktop.sh
             kldstat -n fusefs.ko >/dev/null 2>&1 || kldload fusefs
             sysctl vfs.usermount=1
             install -d /usr/local/etc/fba

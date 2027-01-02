@@ -45,6 +45,7 @@
 #include <grp.h>
 #include <sys/jail.h>
 #include <sys/user.h>
+#include <slirp/libslirp.h>
 #include <jail.h>
 
 #ifndef FBA_PREFIX
@@ -1586,16 +1587,38 @@ list_apps(void)
 	return 0;
 }
 
-/* On cancellation, ask the child to stop and kill it only after the grace period. */
+static void
+report_network_exit(void)
+{
+	fprintf(stderr, "The app's Internet service closed unexpectedly\n");
+	if (desktop_lifetime >= 0) {
+		const char message[] = "FBA_NETWORK_FAILED\n";
+		struct sigaction ignore = { .sa_handler = SIG_IGN }, saved;
+		sigemptyset(&ignore.sa_mask);
+		if (sigaction(SIGPIPE, &ignore, &saved) == 0) {
+			(void)write(desktop_lifetime, message, sizeof(message) - 1);
+			sigaction(SIGPIPE, &saved, NULL);
+		}
+	}
+}
+
+/* On cancellation or broker failure, give the app time to stop. */
 static int
-wait_process(pid_t pid, time_t grace)
+wait_process(pid_t pid, time_t grace, pid_t *broker)
 {
 	int wstatus;
-	bool asked = false;
+	bool asked = false, broker_failed = false;
 	struct timespec started = { 0 };
 	for (;;) {
 		desktop_cancelled();
-		if (interrupted) {
+		if (broker && *broker > 0) {
+			pid_t result = waitpid(*broker, NULL, WNOHANG);
+			if (result == *broker || (result == -1 && errno == ECHILD)) {
+				*broker = 0;
+				broker_failed = true;
+			}
+		}
+		if (interrupted || broker_failed) {
 			struct timespec now;
 			clock_gettime(CLOCK_MONOTONIC, &now);
 			if (grace > 0 && !asked) {
@@ -1613,6 +1636,10 @@ wait_process(pid_t pid, time_t grace)
 		struct timespec pause = { .tv_nsec = 50000000 };
 		nanosleep(&pause, NULL);
 	}
+	if (broker_failed) {
+		report_network_exit();
+		return EX_UNAVAILABLE;
+	}
 	if (WIFEXITED(wstatus))
 		return WEXITSTATUS(wstatus);
 	if (WIFSIGNALED(wstatus))
@@ -1623,7 +1650,7 @@ wait_process(pid_t pid, time_t grace)
 static int
 wait_child(pid_t pid)
 {
-	return wait_process(pid, 0);
+	return wait_process(pid, 0, NULL);
 }
 
 static int
@@ -1646,7 +1673,7 @@ run_command(const char *path, char *const argv[], char *const envp[])
 
 static int
 run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gid,
-	char *const envp[])
+	char *const envp[], pid_t *broker)
 {
 	pid_t pid = fork();
 	if (pid == -1)
@@ -1685,7 +1712,7 @@ run_jailed(int jid, const Manifest *m, const char *username, uid_t uid, gid_t gi
 		perror(m->command);
 		_exit(EX_UNAVAILABLE);
 	}
-	return wait_process(pid, APP_STOP_SECONDS);
+	return wait_process(pid, APP_STOP_SECONDS, broker);
 }
 
 static bool
@@ -1866,7 +1893,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 	bool mounted = false, clean = true, limits_recorded = false;
 	char state_source[PATH_MAX], state_target[PATH_MAX], device_target[PATH_MAX] = "", device_ruleset[16] = "";
 	int exit_code = EX_SOFTWARE, jid = -1;
-	AppNetwork net = { 0 };
+	AppNetwork net = { .tap_fd = -1 };
 	AppBackend backend = { 0 };
 
 	if (geteuid() != 0) {
@@ -1906,7 +1933,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 		return EX_UNAVAILABLE;
 	if (!m.network && !record_session(jailname, id, -1, NETWORK_RESERVED, false)) {
 		fprintf(stderr, "Could not record the app session\n");
-		network_stop(&net);
+		network_stop(&net, jailname);
 		return EX_IOERR;
 	}
 	if (!backend_prepare(&backend, jailname, root)) goto cleanup;
@@ -1946,7 +1973,7 @@ run_app(const char *id, const char *username, const char *gui_token)
 		fprintf(stderr, "Could not mount the private document view\n");
 		goto cleanup;
 	}
-	if (m.network && !network_start(&net, root, jailname, id)) {
+	if (m.network && (!write_network_resolver(&net, root) || !network_start(&net, jailname, id))) {
 		fprintf(stderr, "Could not prepare the isolated app network\n");
 		goto cleanup;
 	}
@@ -1968,8 +1995,11 @@ run_app(const char *id, const char *username, const char *gui_token)
 			goto cleanup;
 	}
 	char *move_interface[] = { "/sbin/ifconfig", net.guest, "vnet", jailname, NULL };
-	if (m.network && (run_command(move_interface[0], move_interface, NULL) != 0 ||
-	    !network_in_jail(jid, &net))) {
+	if (m.network) {
+		net.moved = run_command(move_interface[0], move_interface, NULL) == 0;
+	}
+	if (m.network && (!net.moved || (net.lease == USER_NETWORK_LEASE &&
+	    !start_user_network(&net, pw)) || !network_in_jail(jid, &net))) {
 		fprintf(stderr, "Could not configure the isolated app network\n");
 		goto cleanup;
 	}
@@ -2018,10 +2048,11 @@ run_app(const char *id, const char *username, const char *gui_token)
 		envp[n++] = m.accessibility ? "AT_SPI_BUS_ADDRESS=unix:path=/.fba-session/a11y" : "AT_SPI_BUS_ADDRESS=unix:path=/nonexistent";
 	}
 	envp[n] = NULL;
-	exit_code = run_jailed(jid, &m, username, pw->pw_uid, pw->pw_gid, envp);
+	exit_code = run_jailed(jid, &m, username, pw->pw_uid, pw->pw_gid, envp, &net.broker);
 	if (interrupted)
 		exit_code = 128 + interrupted;
 cleanup:
+	stop_user_network(&net);
 	if (desktop_lifetime >= 0) {
 		close(desktop_lifetime);
 		desktop_lifetime = -1;
@@ -2030,6 +2061,15 @@ cleanup:
 	signal(SIGINT, SIG_IGN);
 	signal(SIGTERM, SIG_IGN);
 	signal(SIGHUP, SIG_IGN);
+	if (net.lease == USER_NETWORK_LEASE && net.moved) {
+		/* Reclaim the TAP before VNET teardown can defer its return to the host. */
+		char *reclaim[] = { "/sbin/ifconfig", net.guest, "-vnet", jailname, NULL };
+		if (run_command(reclaim[0], reclaim, NULL) != 0) {
+			fprintf(stderr, "Could not reclaim the app TAP; administrator recovery required\n");
+			exit_code = EX_OSERR;
+			clean = false;
+		}
+	}
 	if (!backend_stop(&backend)) {
 		fprintf(stderr, "Could not stop AppJail session %s; resources retained for administrator recovery\n", jailname);
 		return EX_OSERR;
@@ -2044,7 +2084,7 @@ cleanup:
 		exit_code = EX_OSERR;
 		clean = false;
 	}
-	if (!network_stop(&net)) {
+	if (!network_stop(&net, jailname)) {
 		fprintf(stderr, "FBA network cleanup failed; administrator recovery required\n");
 		exit_code = EX_OSERR;
 		clean = false;

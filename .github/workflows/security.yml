@@ -48,7 +48,7 @@ jobs:
         with:
           release: "15.1"
           prepare: |
-            pkg install -y libucl
+            pkg install -y libucl libslirp
           run: |
             freebsd-version
             clang --analyze -std=gnu11 -Wall -Wextra -Wpedantic -I/usr/local/include src/fba.c

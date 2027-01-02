@@ -94,7 +94,7 @@ class RuntimeTests(unittest.TestCase):
         check = self.work / "policy-check"
         subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I/usr/local/include",
                         "-L/usr/local/lib", "-o", str(check), str(ROOT / "tests/policy.c"),
-                        "-lucl", "-larchive", "-lcrypto", "-ljail"], check=True)
+                        "-lucl", "-larchive", "-lcrypto", "-ljail", "-lslirp"], check=True)
         subprocess.run([str(check)], check=True, capture_output=True)
 
     @unittest.skipUnless(PRIVILEGED and os.geteuid() == 0, "requires disposable FreeBSD VM and root-owned selection fixtures")
@@ -102,7 +102,7 @@ class RuntimeTests(unittest.TestCase):
         check = self.work / "selection-check"
         subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I/usr/local/include",
                         "-L/usr/local/lib", "-o", str(check), str(ROOT / "tests/selection.c"),
-                        "-lucl", "-larchive", "-lcrypto", "-ljail"], check=True)
+                        "-lucl", "-larchive", "-lcrypto", "-ljail", "-lslirp"], check=True)
         subprocess.run([str(check)], check=True, capture_output=True, timeout=15)
 
     @unittest.skipUnless(PRIVILEGED and os.geteuid() == 0 and
@@ -249,7 +249,7 @@ class RuntimeTests(unittest.TestCase):
         check = self.work / "snapshot-check"
         subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I/usr/local/include",
                         "-L/usr/local/lib", "-o", str(check), str(ROOT / "tests/snapshot.c"),
-                        "-lucl", "-larchive", "-lcrypto", "-ljail"], check=True)
+                        "-lucl", "-larchive", "-lcrypto", "-ljail", "-lslirp"], check=True)
         subprocess.run([str(check), str(self.bundle()), str(self.work)], check=True, timeout=15)
 
     def test_gpu_permission_is_explicit_and_nodes_are_reserved(self):
@@ -911,6 +911,82 @@ class RuntimeTests(unittest.TestCase):
         self.cli("rollback", self.id)
         self.cli("uninstall", self.id)
 
+    @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_NETWORK_STOCK") == "1",
+                         "requires a stock disposable FreeBSD VM with Internet access")
+    def test_stock_internet_and_permission_toggle(self):
+        snapshots = [["/sbin/ifconfig", "-l"], ["sysctl", "-n", "net.inet.ip.forwarding"]]
+        before = [subprocess.check_output(command) for command in snapshots]
+        pfdev = Path("/dev/pf")
+        self.assertFalse(pfdev.exists(), "stock test requires an unloaded PF module")
+        pfconf = Path("/etc/pf.conf")
+        config = pfconf.read_bytes() if pfconf.exists() else None
+        self.addCleanup(self.clean_app, Path("/var/db/fba/apps") / self.id)
+        state = Path("/var/db/fba/data") / str(pwd.getpwnam("nobody").pw_uid) / self.id
+        self.addCleanup(lambda: shutil.rmtree(state) if state.exists() else None)
+
+        import socket
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+            route.connect(("1.1.1.1", 443))
+            host = route.getsockname()[0]
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(listener.close)
+        listener.bind((host, 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        with socket.create_connection((host, port), timeout=2):
+            listener.accept()[0].close()
+
+        probe = self.work / "network-probe"
+        subprocess.run(["cc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-DFBA_TEST_TOGGLE_NETWORK", f'-DTEST_HOST="{host}"', f"-DTEST_HOST_PORT={port}",
+                        "-o", str(probe),
+                        str(ROOT / "tests/network-probe.c")], check=True)
+        self.manifest["permissions"]["network"] = True
+        self.cli("install", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+
+        def run_app():
+            return self.cli("run", "--user", "nobody", self.id).stdout
+
+        self.assertIn("dns=ok public-tcp=ok host-private-metadata=denied ipv6=denied", run_app())
+        desktop_env = dict(os.environ, PKEXEC_UID=str(pwd.getpwnam("nobody").pw_uid))
+        for value, evidence in (("off", "public-tcp=denied by app permission"), ("on", "dns=ok public-tcp=ok")):
+            subprocess.run(["/usr/local/libexec/fba-desktop-helper", "permission", self.id, "network", value],
+                           env=desktop_env, check=True, capture_output=True, timeout=15)
+            self.assertIn(evidence, run_app())
+        # An unexpected broker exit must stop the app and release the jail.
+        subprocess.run(["cc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-DFBA_TEST_SLEEP", "-o", str(probe),
+                        str(ROOT / "tests/network-probe.c")], check=True)
+        self.manifest["version"] = "2"
+        self.cli("update", "--allow-unsigned", self.bundle(probe=probe.read_bytes()))
+        process = subprocess.Popen([str(FBA), "run", "--user", "nobody", self.id],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                self.assertTrue(selector.select(timeout=15))
+                self.assertIn("dns=ok", process.stdout.readline())
+            ps = subprocess.check_output(["ps", "-ax", "-o", "pid=", "-o", "ppid=", "-o", "jid="], text=True)
+            brokers = [int(child) for child, parent, jid in map(str.split, ps.splitlines())
+                       if int(parent) == process.pid and int(jid) == 0]
+            self.assertEqual(len(brokers), 1, ps)
+            os.kill(brokers[0], signal.SIGKILL)
+            output, error = process.communicate(timeout=20)
+            self.assertEqual(process.returncode, os.EX_UNAVAILABLE, output + error)
+            self.assertIn("The app's Internet service closed unexpectedly", error)
+            cleaned = subprocess.run(["jls", "-j", "fba_" + self.id.removeprefix("org.r-freebsd.")],
+                                     capture_output=True, timeout=5)
+            self.assertNotEqual(cleaned.returncode, 0)
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.communicate(timeout=20)
+
+        self.assertFalse(pfdev.exists(), "FBA loaded PF on a stock host")
+        self.assertEqual(before, [subprocess.check_output(command) for command in snapshots])
+        self.assertEqual(config, pfconf.read_bytes() if pfconf.exists() else None)
+        self.cli("uninstall", self.id)
+
     @unittest.skipUnless(PRIVILEGED and os.environ.get("FBA_TEST_NETWORK") == "1",
                          "requires administrator-provisioned disposable PF fixture")
     def test_internet_permissions_preserve_host_firewall(self):
@@ -1207,9 +1283,6 @@ class RuntimeTests(unittest.TestCase):
         self.manifest["version"] = "3"
         self.manifest["permissions"]["network"] = True
         self.cli("update", "--allow-unsigned", self.bundle(name="network.fba", probe=probe.read_bytes()))
-        if os.environ.get("FBA_TEST_NETWORK") != "1":
-            self.assertIn("administrator-installed", self.cli(
-                "run", "--user", account, self.id, success=False).stderr)
         self.assertEqual(forwarding, subprocess.check_output(
             ["sysctl", "-n", "net.inet.ip.forwarding"]))
         self.cli("rollback", self.id)

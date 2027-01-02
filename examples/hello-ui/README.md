@@ -18,7 +18,7 @@ user; only installation and jail lifecycle operations require authorization.
 As administrator, from the repository root:
 
 ```sh
-pkg install appjail libucl doas polkit python3 xephyr socat xauth rust \
+pkg install appjail libucl libslirp doas polkit python3 xephyr socat xauth rust \
   sway xdg-dbus-proxy py312-pygobject gtk3 \
   mesa-dri mesa-libs wayland libxkbcommon
 make
@@ -42,12 +42,12 @@ chmod -R u+w "$fba_demo_dir"
 cd "$fba_demo_dir"
 ```
 
-The sample requests internet and optional GPU render-node access. Before launch,
-an administrator must integrate the scoped PF hooks and IPv4 forwarding described
-in [NETWORK.md](../../docs/NETWORK.md), preserving the existing firewall policy.
-Without that provisioning, internet-enabled launch fails closed. For an offline
-demo, set `app.permissions.network` to `false` before building. No GPU hardware
-is required: software rendering remains available.
+The sample requests Internet and optional GPU render-node access. On stock
+FreeBSD it can connect without firewall setup. If your host uses PF, see
+[the managed network requirements](../../docs/NETWORK.md). For an offline demo,
+turn off **Internet access** in **About → Permissions** or set
+`app.permissions.network` to `false` before building. Software rendering is
+available on systems without a GPU.
 
 ## 2. Compile source into an app bundle
 
@@ -185,10 +185,9 @@ Linux, GhostBSD, NetBSD and OpenBSD are not established by this FreeBSD demo.
 The sample declares `file-save` separately from `file-open`. Click **Save greeting
 as…**, choose a folder you own and a **new** filename in the host dialog, then
 press **Save new file**. The exported text contains the greeting count. Cancel
-creates nothing, and existing files are never replaced. Saving works offline;
-set `app.permissions.network` to `false` before building if your host is not
-provisioned for the sample's internet demonstration. Do not change firewall
-rules just to try Save As.
+creates nothing, and existing files are never replaced. Saving works offline.
+To try it without Internet access, turn off the permission in
+**About → Permissions** before opening the app.
 
 The app waits for the broker's completed-save confirmation. Its Rust client is
 [`src/portal.rs`](src/portal.rs); call `portal::save_file(bytes)` with encoded text

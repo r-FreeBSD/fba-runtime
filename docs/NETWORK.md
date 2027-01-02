@@ -22,10 +22,32 @@ explicit DNS exception. Incoming connections, raw IP sockets and IPv6 internet
 access are not granted. Internet access can transmit app data; grant it only to
 apps you trust. This is a network permission, not a domain allowlist.
 
-Internet launch loads the base `if_epair` interface module when needed; it
-does not load or enable PF.
+### Stock FreeBSD
 
-The backend reserves **10.253.0.0/24** and gives each running internet-enabled app
+Install FBA, review the app's requested permissions and open it. When the host
+has no active PF or IPFW and IPFilter is absent, FBA uses a private TAP inside
+the app's jail and a short-lived, unprivileged libslirp process. The TAP is never
+bridged to the host network. The process opens ordinary outbound sockets as the
+launching user, so the host's outbound filtering still applies. No setup of
+PF, NAT or forwarding is needed. The private address is reused inside each
+separate network stack and is never assigned on a host interface. On exit, FBA stops the
+process and removes the TAP along with the jail. If the networking process
+stops unexpectedly, FBA reports the problem and closes the app session.
+
+Set **Internet access** in the app's **About → Permissions** panel. The change
+takes effect the next time the app opens and is limited to permissions granted
+at installation.
+
+### Hosts with an active firewall
+
+With active PF, FBA uses its existing administrator-provisioned VNET path.
+Internet-enabled launch is refused if active PF cannot be qualified or if
+IPFW or IPFilter is the host's firewall without a managed PF path. FBA does not retry through user-mode networking when
+firewall policy prevents using the managed path. Users can turn off the app's
+Internet permission and open it offline. Ask the administrator if the app
+needs a managed network connection.
+
+The managed backend loads the base `if_epair` module when needed. It reserves **10.253.0.0/24** and gives each running internet-enabled app
 its own ephemeral epair and /30 from that range, for up to 64 apps at once. The
 first app uses `10.253.0.2`, the next `10.253.0.6`, and so on, skipping any address
 with a conflicting interface, route or existing state. Launch is refused when none
@@ -33,16 +55,16 @@ is free. Apps cannot reach each other. Hosts provisioned for the earlier
 10.253.0.0/30 range must reserve the larger one before running a second online
 app. A host using that range needs a different supported
 configuration before enabling this backend; changing it is not exposed as an
-unvalidated app option. A host using only a loopback DNS stub needs an
-administrator-configured non-loopback resolver. Do not substitute an external
+unvalidated app option. Both paths require a non-loopback IPv4 resolver. A host using only a loopback
+DNS stub needs an administrator-configured non-loopback resolver. Do not substitute an external
 resolver without considering the host's privacy policy.
 
 ### Administrator provisioning
 
 FBA never enables PF, loads a host ruleset, changes `/etc/pf.conf`, enables IP
 forwarding, changes existing host interfaces, or rewrites the default route.
-An administrator must separately qualify the existing policy. Internet launch
-requires enabled PF, IPv4 forwarding, and this integration contract:
+On a managed PF host, an administrator must separately qualify the existing
+policy. The PF path requires IPv4 forwarding and this integration contract:
 
 - Reserve the `fba/*` anchor namespace and **10.253.0.0/24** exclusively for FBA.
 - Put `nat-anchor "fba/*"` in the translation section before broader matching NAT.

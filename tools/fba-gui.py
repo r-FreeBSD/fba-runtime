@@ -191,23 +191,29 @@ def start_xdg_portal(session, app_id, policy, processes):
 
 
 def wait_for_app(helper, processes, document_process, xdg_portal):
+    def end_session():
+        failure = helper.stdout.readline(64)
+        result = helper.wait(timeout=STOP_SECONDS)
+        if failure == b"FBA_NETWORK_FAILED\n":
+            raise RuntimeError("The app's Internet service closed unexpectedly")
+        return result
+
     with selectors.DefaultSelector() as selector:
         selector.register(helper.stdout, selectors.EVENT_READ)
-        while helper.poll() is None:
+        while True:
             # The helper closes this pipe before unmounting documents during teardown.
-            if selector.select(timeout=0.1):
-                return helper.wait(timeout=STOP_SECONDS)
+            if selector.select(timeout=0.1) or helper.poll() is not None:
+                return end_session()
             if document_process is not None and document_process.poll() is not None:
                 if selector.select(timeout=0):
-                    return helper.wait(timeout=STOP_SECONDS)
+                    return end_session()
                 stop(xdg_portal)
                 processes.remove(xdg_portal)
                 raise RuntimeError("The private writable document filesystem closed unexpectedly")
             if any(process.poll() is not None for process in processes if process is not document_process):
                 if selector.select(timeout=0):
-                    return helper.wait(timeout=STOP_SECONDS)
+                    return end_session()
                 raise RuntimeError("A private desktop service closed unexpectedly")
-        return helper.returncode
 
 
 def has_render_node(dev=Path("/dev")):

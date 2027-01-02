@@ -14,8 +14,7 @@ source of the host runtime's dependencies and can supply an app image's files.
 
 The [plain-language getting started guide](docs/GETTING-STARTED.md) walks through
 setup, an offline first app, choosing a language, everyday commands and
-permissions. Start with a console sample if the host has not
-been prepared for graphical or internet-enabled apps.
+permissions. Start with a console sample to try FBA without a desktop session.
 
 ## Build your first app
 
@@ -59,11 +58,10 @@ permissions. The Hello World UI demonstrates file consent, HTTPS, audio output,
 accessible controls and live status announcements. Legacy nested X11 remains
 available for older bundles. See [desktop permissions](docs/DESKTOP.md) for the capability boundaries.
 
-Internet-enabled apps use administrator-provisioned PF hooks and isolated VNETs.
-FBA adds restrictions without pass rules; host rules alone authorize traffic.
-Launch preserves unrelated rules, tables, states and forwarding policy. Unsupported
-PF configurations fail closed, including the old quick-hook/floating-state setup.
-See [network/device provisioning](docs/NETWORK.md).
+On a stock FreeBSD host, apps approved for Internet access connect without
+firewall setup. Users can change **Internet access** in **About → Permissions**.
+Hosts with active PF use the administrator-provisioned network path and its
+existing deny rules. See [network and device permissions](docs/NETWORK.md).
 
 FBA is experimental. Use disposable VMs and trusted test applications.
 See the [security model](docs/SECURITY.md) for the runtime’s boundaries.
@@ -103,14 +101,6 @@ Read the [desktop document guide](docs/DESKTOP.md#standard-savefile-and-writable
 for permissions, limits and FreeBSD FUSE setup. Turning off **File Save** hides
 the writable view on the next launch. No firewall changes are needed for saving.
 
-## Networking preview under review
-
-[Zero-setup networking — PR #14](https://github.com/r-FreeBSD/fba-runtime/pull/14)
-is under review. It proposes internet access on stock FreeBSD without PF setup
-or forwarding changes. Active PF retains the managed path. A rejected policy
-cannot silently fall back to another path. Follow the
-[managed PF requirements](docs/NETWORK.md) when using main.
-
 ## More language examples
 
 The repository includes complete console samples with source, compiler commands,
@@ -137,7 +127,7 @@ bundle. Use the per-language examples as starting points for your recipe.
 On FreeBSD:
 
 ```sh
-pkg install appjail libucl pkgconf fusefs-libs3 doas polkit python3 xephyr socat xauth \
+pkg install appjail libucl libslirp pkgconf fusefs-libs3 doas polkit python3 xephyr socat xauth \
   sway dbus xdg-dbus-proxy py312-pygobject gtk3
 make
 # Run the install step as administrator, or stage it with DESTDIR.
@@ -150,7 +140,7 @@ Compilers are build-host tools; the example uses the `rust` package. See the
 from installed FreeBSD packages.
 
 The installation uses `PREFIX=LOCALBASE=/usr/local`. Use `DESTDIR` for staging; custom runtime prefixes are not supported as a release target. The runtime links
-against `libucl`, `libarchive`, `libcrypto`, and `libjail`. `libarchive` can come
+against `libucl`, `libarchive`, `libcrypto`, `libjail`, and `libslirp` (4.9 or later). `libarchive` can come
 from base or ports; native package metadata records the library provider
 actually selected by the build. Build and staging do not change firewall or authorization policy.
 Install executables only into directories controlled by root. Administrators

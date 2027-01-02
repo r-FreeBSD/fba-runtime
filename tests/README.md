@@ -1,6 +1,6 @@
 # Native regression tests
 
-Run on FreeBSD with a C compiler, libucl development headers, and Python 3.11 or newer:
+Run on FreeBSD with a C compiler, libucl, libslirp 4.9 or newer, and Python 3.11 or newer:
 
 ```sh
 make clean all CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror"
@@ -20,7 +20,7 @@ missing libraries, duplicate outputs, and GUI privilege/input boundaries.
 Only in a disposable FreeBSD VM with console/recovery access:
 
 ```sh
-pkg install appjail libucl doas python3 xephyr socat xauth
+pkg install appjail libucl libslirp doas python3 xephyr socat xauth
 make install
 FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 make test
 ```
@@ -78,6 +78,19 @@ administrator PF verdicts while jail limits are active.
 
 ## Internet and device checks
 
+On a stock disposable FreeBSD VM with IPv4 Internet access and the runtime
+installed, run the zero-setup check before loading PF:
+
+```sh
+FBA_TEST_PRIVILEGED=1 FBA_TEST_NETWORK_STOCK=1 python3 tests/test_runtime.py \
+  RuntimeTests.test_stock_internet_and_permission_toggle
+```
+
+The check uses the native helper behind the About switch and verifies DNS and
+TCP access, followed by offline and online launches. It checks that FBA leaves
+PF unloaded and preserves the forwarding setting and interface list. It also stops the broker during a live session and checks
+that the launcher reports the failure and removes the jail.
+
 On a disposable VM only, after separately provisioning PF with the hooks in
 `docs/NETWORK.md`, a persistent table named `fba_test_canary`, an existing host
 filter rule, and IPv4 forwarding, use:
@@ -91,9 +104,16 @@ filter/NAT rules, canary table, `/etc/pf.conf`, forwarding and interfaces before
 and after public TCP/DNS access, denial of host/private/metadata and IPv6 targets,
 and cancellation. The usual lifecycle test checks absent-GPU fallback, basic
 devices, absence of other devices, newly attached test-disk denial, and restoration
-of the pre-existing devfs ruleset list. `FBA_TEST_NETWORK` is deliberately opt-in;
-normal CI tests unprovisioned internet refusal. Physical DRM hardware is a
-separate acceptance test.
+of the pre-existing devfs ruleset list. The external network checks require
+explicit opt-in. Physical DRM hardware is a separate acceptance test.
+
+## Hello World Internet switch
+
+The desktop CI job opens **About** from the Hello World launcher and exercises
+the **Internet access** switch. It starts the sample with access off and on,
+checks HTTPS from the app's jail, and compares firewall snapshots before and
+after. To run it in the same disposable desktop fixture, set
+`FBA_TEST_DESKTOP_INTERNET=1` alongside `FBA_TEST_DESKTOP_VM=1`.
 
 ## Desktop boundaries
 
@@ -174,11 +194,12 @@ FBA_TEST_PRIVILEGED=1 FBA_TEST_LANGUAGES=1 python3 tests/test_languages.py
 
 With PF unloaded, the tests verify offline execution, hidden host canary/PF,
 per-app counter persistence, ordinary UID/jail membership, caller environment
-spoofing resistance, internet-launch refusal without provisioning, permission
-revocation, rollback refusal and retained data after uninstall. Missing requested
+spoofing resistance, granted stock Internet access, permission revocation,
+rollback to the granted revision and retained data after uninstall. They also
+check that PF stays unloaded. Missing requested
 toolchains fail the test rather than silently skipping a language.
 
-To additionally test granted networking, separately provision the strict
+To test granted networking with active PF, separately provision the strict
 `docs/NETWORK.md` contract and `fba_test_canary` table in a disposable VM. Use a
 tracked SSH session, then run:
 
