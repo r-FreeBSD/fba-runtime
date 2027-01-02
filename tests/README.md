@@ -194,11 +194,12 @@ FBA_TEST_PRIVILEGED=1 FBA_TEST_LANGUAGES=1 python3 tests/test_languages.py
 
 With PF unloaded, the tests verify offline execution, hidden host canary/PF,
 per-app counter persistence, ordinary UID/jail membership, caller environment
-spoofing resistance, internet-launch refusal without provisioning, permission
-revocation, rollback refusal and retained data after uninstall. Missing requested
+spoofing resistance, granted stock Internet access, permission revocation,
+rollback to the granted revision and retained data after uninstall. They also
+check that PF stays unloaded. Missing requested
 toolchains fail the test rather than silently skipping a language.
 
-To additionally test granted networking, separately provision the strict
+To test granted networking with active PF, separately provision the strict
 `docs/NETWORK.md` contract and `fba_test_canary` table in a disposable VM. Use a
 tracked SSH session, then run:
 

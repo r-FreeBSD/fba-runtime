@@ -33,7 +33,7 @@ jobs:
             make clean all CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror"
             make package
             pkg add dist/fba-runtime-*.pkg
-            FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 FBA_TEST_LANGUAGES=1 make test PYTHON=python3
+            FBA_TEST_PRIVILEGED=1 FBA_TEST_AUTH_HELPER=1 FBA_TEST_SDK=1 FBA_TEST_LANGUAGES=1 FBA_TEST_NETWORK_STOCK=1 make test PYTHON=python3
             pkg delete -y fba-runtime
   desktop:
     name: Test Hello World desktop launcher on FreeBSD 15.2
