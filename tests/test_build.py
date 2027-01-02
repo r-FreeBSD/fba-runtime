@@ -1,5 +1,6 @@
 """SDK regressions that run without FreeBSD or privileges."""
 import importlib.util
+import json
 from pathlib import Path
 import tarfile
 import tempfile
@@ -163,6 +164,24 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(copier.call_count, 1)
             self.assertEqual((image / "usr/local/lib/dri/iris.so").readlink(), Path("../drivers.so"))
             self.assertEqual((image / "usr/local/lib/dri/swrast.so").read_bytes(), b"ELF fixture")
+
+    def test_installed_package_cannot_bundle_a_binary_it_does_not_own(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            binary = root / "unrelated"
+            binary.write_bytes(b"\x7fELF")
+            recipe = root / "fba.json"
+            recipe.write_text(json.dumps({
+                "app": {"id": "org.r-freebsd.Test", "command": "/app/test"},
+                "build": {"package": "editor", "binary": str(binary)},
+            }))
+            with (patch.object(sdk.platform, "system", return_value="FreeBSD"),
+                  patch.object(sdk.os, "geteuid", return_value=1001),
+                  patch.object(sdk.subprocess, "check_output", return_value="editor-1\n"),
+                  patch.object(sdk.subprocess, "run", return_value=sdk.subprocess.CompletedProcess(
+                      ["pkg", "which"], 0, "other-1\n")),
+                  self.assertRaisesRegex(ValueError, "not owned by the installed package editor")):
+                sdk.build(recipe)
 
     def test_unresolved_library_fails_closed(self):
         result = type("Result", (), {"returncode": 0, "stdout": "libmissing.so => not found", "stderr": ""})()

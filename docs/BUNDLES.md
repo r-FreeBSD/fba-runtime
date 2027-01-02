@@ -37,6 +37,20 @@ own application, loader, libraries, data, license notices, and root
 `manifest.json`. Dependencies must exist inside the image; host libraries are
 not mounted into it. There is no Linux compatibility layer.
 
+## Package an existing FreeBSD application
+
+When the application's FreeBSD package is already installed on your build
+machine, set `build.package` to its package name and `build.binary` to the
+absolute path of its installed native executable. Omit `build.command`. FBA
+checks that the package owns the executable, copies it byte for byte, and
+includes the package notices under `licenses/application/`. Set `app.license_file`
+to a file inside that directory. Use `build.resources` for data such as GTK
+schemas, menu definitions and keyboard layouts. Use `build.libraries` or
+`build.resources` for plugins the app loads at runtime.
+
+See the [existing FreeBSD app examples](../examples/existing-apps/README.md)
+for complete working recipes that use stock package binaries.
+
 Create the image on the oldest FreeBSD release you intend to support, on the
 intended architecture. Retain the
 origin, exact versions, and licenses of everything copied from FreeBSD packages

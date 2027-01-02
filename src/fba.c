@@ -2040,6 +2040,8 @@ run_app(const char *id, const char *username, const char *gui_token)
 		}
 		envp[n++] = m.file_save ? "FBA_SAVE_PORTAL_SOCKET=/.fba-session/save-portal" : "FBA_SAVE_PORTAL_SOCKET=";
 		envp[n++] = m.file_open ? "FBA_PORTAL_SOCKET=/.fba-session/portal" : "FBA_PORTAL_SOCKET=";
+		if (m.file_open || documents[0])
+			envp[n++] = "GTK_USE_PORTAL=1";
 		envp[n++] = (m.file_open || documents[0]) ? "DBUS_SESSION_BUS_ADDRESS=unix:path=/.fba-session/xdg-bus" :
 		    (m.notifications || m.accessibility) ? "DBUS_SESSION_BUS_ADDRESS=unix:path=/.fba-session/bus" :
 		    "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent";

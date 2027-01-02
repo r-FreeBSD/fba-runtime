@@ -140,6 +140,10 @@ def private_bus_config(socket):
   <policy context="default">
     <allow send_destination="*" />
     <allow receive_sender="*" />
+    <!-- GtkApplication registers its upstream name on this app-only bus. -->
+    <allow own="*" />
+    <deny own_prefix="org.freedesktop" />
+    <deny own_prefix="org.a11y" />
     <allow own="org.freedesktop.portal.Desktop" />
     <allow own="org.freedesktop.Notifications" />
     <allow own="org.a11y.Bus" />
@@ -261,7 +265,8 @@ def launch(app_id, desktop=False):
         if policy["wayland"]:
             compositor_work = Path(tempfile.mkdtemp(prefix="fba-compositor-", dir="/tmp"))
             config = compositor_work / "config"
-            config.write_text('xwayland disable\ndefault_border none\ndefault_floating_border none\nfocus_follows_mouse no\nfor_window [app_id=".*"] fullscreen enable\n')
+            # Native file choosers need their title bar and dialog actions.
+            config.write_text('xwayland disable\ndefault_border none\ndefault_floating_border none\nfocus_follows_mouse no\n')
             runtime_link = compositor_work / "runtime"
             runtime_link.symlink_to(session, target_is_directory=True)
             environment = dict(os.environ, XDG_RUNTIME_DIR=str(runtime_link),

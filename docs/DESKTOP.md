@@ -84,6 +84,10 @@ prefer `wayland` for new applications. Neither path exposes the host X cookie.
 
 ## Standard XDG FileChooser
 
+FBA enables portal routing for GTK 3 permissioned apps that use a standard
+file chooser. An app can register its own name on the private session bus.
+Custom file choosers continue to see the filesystem inside the jail.
+
 Apps with `file-open` can call `org.freedesktop.portal.FileChooser.OpenFile` at
 `/org/freedesktop/portal/desktop` on their FBA session bus. For GTK apps that
 use a native file chooser, set `GTK_USE_PORTAL=1` in the app's launcher when
